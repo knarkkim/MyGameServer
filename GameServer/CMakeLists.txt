@@ -1,5 +1,7 @@
 add_executable(GameServer
     main.cpp
+    GameTypes.h
+    ProtoConvert.h
     Player.cpp Player.h
     Room.cpp Room.h
 )
