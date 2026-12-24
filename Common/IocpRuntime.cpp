@@ -9,8 +9,10 @@ using namespace ServerCore;
 
 namespace Common
 {
-IocpRuntime::IocpRuntime(ILoggerRef logger, int workerCount)
-    : _logger(logger), _workerCount(workerCount), _threads(logger), _timer(logger)
+IocpRuntime::IocpRuntime(ILoggerRef logger, int workerCount, int jobWorkerCount,
+    GlobalJobQueue::Clock::duration jobTimeSlice)
+    : _logger(logger), _workerCount(workerCount), _threads(logger), _timer(logger),
+      _jobs(std::make_shared<GlobalJobQueue>(logger, jobWorkerCount, jobTimeSlice))
 {
 }
 
@@ -40,6 +42,13 @@ bool IocpRuntime::Start()
     for (int i = 0; i < _workerCount; ++i)
         _threads.Launch(ThreadRole::IocpWorker, [this] { WorkerLoop(); });
 
+    if (!_jobs->Start())
+    {
+        SERVER_LOG_FATALF(_logger, "GlobalJobQueue start failed");
+        Stop();
+        return false;
+    }
+
     // Global Timer
     if (!_timer.Start())
     {
@@ -56,6 +65,9 @@ void IocpRuntime::Stop()
 {
     // 타이머 콜백이 Service나 Session을 건드릴 수 있으니 가장 먼저 멈춘다.
     _timer.Stop();
+
+    // Job이 Session::Send 등을 호출할 수 있으니 IOCP 워커보다 먼저 멈춘다.
+    _jobs->Stop();
 
     if (_core && _threads.GetThreadCount() > 0)
     {
