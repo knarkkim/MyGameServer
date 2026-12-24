@@ -8,6 +8,8 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 option(IOCPSERVER_BUILD_TESTS "Build test projects" ON)
 
 add_subdirectory(CoreLib)
+add_subdirectory(GameServer)
+add_subdirectory(BotClient)
 
 if(IOCPSERVER_BUILD_TESTS)
     enable_testing()
