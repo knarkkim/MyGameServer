@@ -1,9 +1,10 @@
+#include "CoreMacro.h"
 #include "Service.h"
 #include "Session.h"
 #include "SocketUtils.h"
+#include "SpdlogLogger.h"
 #include "ThreadManager.h"
 
-#include <cstdio>
 #include <iostream>
 #include <memory>
 #include <string>
@@ -17,19 +18,18 @@ constexpr int kWorkerCount = 2;
 
 class GameSession : public Session
 {
-protected:
-    void OnConnected() override
-    {
-        std::printf("[GameServer] connected    session=%llu\n", static_cast<unsigned long long>(GetSessionId()));
-    }
+public:
+    explicit GameSession(ILoggerRef logger) : _log(std::move(logger)) { SetLogger(_log); }
 
-    void OnDisconnected() override
-    {
-        std::printf("[GameServer] disconnected session=%llu\n", static_cast<unsigned long long>(GetSessionId()));
-    }
+protected:
+    void OnConnected() override { SERVER_LOG_INFOF(_log, "connected    session={}", GetSessionId()); }
+    void OnDisconnected() override { SERVER_LOG_INFOF(_log, "disconnected session={}", GetSessionId()); }
+
+private:
+    ILoggerRef _log;
 };
 
-void WorkerLoop(IocpCoreRef core)
+void WorkerLoop(IocpCoreRef core, ILoggerRef logger)
 {
     for (;;)
     {
@@ -38,7 +38,7 @@ void WorkerLoop(IocpCoreRef core)
             return;
         if (result == DispatchResult::Error)
         {
-            std::fprintf(stderr, "[GameServer] IOCP dispatch error\n");
+            SERVER_LOG_ERRORF(logger, "IOCP dispatch error");
             return;
         }
     }
@@ -47,34 +47,35 @@ void WorkerLoop(IocpCoreRef core)
 
 int main()
 {
+    ILoggerRef logger = std::make_shared<Logging::SpdlogLogger>("GameServer");
+
     if (!SocketUtils::Init())
     {
-        std::fprintf(stderr, "[GameServer] SocketUtils::Init failed\n");
+        SERVER_LOG_FATALF(logger, "SocketUtils::Init failed");
         return 1;
     }
 
     {
-        auto core = std::make_shared<IocpCore>();
+        auto core = std::make_shared<IocpCore>(logger);
         auto service = std::make_shared<ServerService>(
             NetAddress(L"127.0.0.1", kPort), core,
-            [] { return std::make_shared<GameSession>(); },
-            ServerServiceOptions{.AcceptCount = 16});
+            [logger] { return std::make_shared<GameSession>(logger); },
+            ServerServiceOptions{.AcceptCount = 16}, logger);
 
         // Start 전에 워커를 띄워야 Accept 완료를 처리할 수 있다
-        ThreadManager threads;
-        for (int i = 0; i < kWorkerCount; ++i) {
-            threads.Launch(ThreadRole::IocpWorker, [core] { WorkerLoop(core); });
-        }
+        ThreadManager threads(logger);
+        for (int i = 0; i < kWorkerCount; ++i)
+            threads.Launch(ThreadRole::IocpWorker, [core, logger] { WorkerLoop(core, logger); });
 
         if (service->Start())
         {
-            std::printf("[GameServer] listening on 127.0.0.1:%u (Enter to quit)\n", static_cast<unsigned>(kPort));
+            SERVER_LOG_INFOF(logger, "listening on 127.0.0.1:{} (Enter to quit)", kPort);
             std::string line;
             std::getline(std::cin, line);
         }
         else
         {
-            std::fprintf(stderr, "[GameServer] service start failed\n");
+            SERVER_LOG_ERRORF(logger, "service start failed");
         }
 
         // 종료 순서: Service 닫기 -> 워커 종료 -> (범위 종료 시) IocpCore 파괴
@@ -84,5 +85,6 @@ int main()
     }
 
     SocketUtils::Clear();
+    logger->Shutdown();
     return 0;
 }

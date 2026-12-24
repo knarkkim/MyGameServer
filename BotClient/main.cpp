@@ -1,10 +1,11 @@
+#include "CoreMacro.h"
 #include "Service.h"
 #include "Session.h"
 #include "SocketUtils.h"
+#include "SpdlogLogger.h"
 #include "ThreadManager.h"
 
 #include <chrono>
-#include <cstdio>
 #include <cstdlib>
 #include <memory>
 #include <thread>
@@ -21,17 +22,18 @@ constexpr auto kStayConnected = std::chrono::seconds(3);
 class BotSession : public Session
 {
 public:
-    explicit BotSession(int botId) : _botId(botId) {}
+    BotSession(int botId, ILoggerRef logger) : _botId(botId), _log(std::move(logger)) { SetLogger(_log); }
 
 protected:
-    void OnConnected() override { std::printf("[Bot %d] connected\n", _botId); }
-    void OnDisconnected() override { std::printf("[Bot %d] disconnected\n", _botId); }
+    void OnConnected() override { SERVER_LOG_INFOF(_log, "[Bot {}] connected", _botId); }
+    void OnDisconnected() override { SERVER_LOG_INFOF(_log, "[Bot {}] disconnected", _botId); }
 
 private:
     const int _botId;
+    ILoggerRef _log;
 };
 
-void WorkerLoop(IocpCoreRef core)
+void WorkerLoop(IocpCoreRef core, ILoggerRef logger)
 {
     for (;;)
     {
@@ -40,7 +42,7 @@ void WorkerLoop(IocpCoreRef core)
             return;
         if (result == DispatchResult::Error)
         {
-            std::fprintf(stderr, "[BotClient] IOCP dispatch error\n");
+            SERVER_LOG_ERRORF(logger, "IOCP dispatch error");
             return;
         }
     }
@@ -54,18 +56,20 @@ int main(int argc, char* argv[])
     if (botCount < 1)
         botCount = 1;
 
+    ILoggerRef logger = std::make_shared<Logging::SpdlogLogger>("BotClient");
+
     if (!SocketUtils::Init())
     {
-        std::fprintf(stderr, "[BotClient] SocketUtils::Init failed\n");
+        SERVER_LOG_FATALF(logger, "SocketUtils::Init failed");
         return 1;
     }
 
     {
-        auto core = std::make_shared<IocpCore>();
+        auto core = std::make_shared<IocpCore>(logger);
 
-        ThreadManager threads;
+        ThreadManager threads(logger);
         for (int i = 0; i < kWorkerCount; ++i)
-            threads.Launch(ThreadRole::IocpWorker, [core] { WorkerLoop(core); });
+            threads.Launch(ThreadRole::IocpWorker, [core, logger] { WorkerLoop(core, logger); });
 
         // ClientService 하나가 세션(연결) 하나를 만든다 -> 봇 수만큼 생성
         std::vector<ClientServiceRef> bots;
@@ -74,10 +78,10 @@ int main(int argc, char* argv[])
             const int botId = i + 1;
             auto bot = std::make_shared<ClientService>(
                 NetAddress(L"127.0.0.1", kPort), core,
-                [botId] { return std::make_shared<BotSession>(botId); });
+                [botId, logger] { return std::make_shared<BotSession>(botId, logger); }, 1, logger);
 
             if (!bot->Start())
-                std::fprintf(stderr, "[Bot %d] start failed\n", botId);
+                SERVER_LOG_ERRORF(logger, "[Bot {}] start failed", botId);
             bots.push_back(bot);
         }
 
@@ -92,5 +96,6 @@ int main(int argc, char* argv[])
     }
 
     SocketUtils::Clear();
+    logger->Shutdown();
     return 0;
 }
