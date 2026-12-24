@@ -1,2 +1,0 @@
-add_executable(echo_client main.cpp)
-target_link_libraries(echo_client PRIVATE ws2_32)
