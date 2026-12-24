@@ -1,0 +1,16 @@
+{
+    "version": "0.2.0",
+    "configurations": [
+        {
+            // CMake Tools에서 고른 실행 대상(Set Launch/Debug Target)을 MSVC 디버거로 실행
+            "name": "CMake Target (MSVC)",
+            "type": "cppvsdbg",
+            "request": "launch",
+            "program": "${command:cmake.launchTargetPath}",
+            "args": [],
+            "cwd": "${workspaceFolder}",
+            // 경로를 구할 때 CMake Tools가 대상을 먼저 빌드한다(cmake.buildBeforeRun 기본값)
+            "console": "integratedTerminal"
+        }
+    ]
+}

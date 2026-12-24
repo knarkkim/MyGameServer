@@ -10,6 +10,7 @@ option(IOCPSERVER_BUILD_TESTS "Build test projects" ON)
 add_subdirectory(CoreLib)
 add_subdirectory(Logging)
 add_subdirectory(Common)
+add_subdirectory(Protocol)
 add_subdirectory(GameServer)
 add_subdirectory(BotClient)
 

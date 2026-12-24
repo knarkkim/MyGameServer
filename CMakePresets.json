@@ -6,6 +6,7 @@
             "displayName": "Windows MSVC x64 (Ninja)",
             "generator": "Ninja Multi-Config",
             "binaryDir": "${sourceDir}/build",
+            "toolchainFile": "$env{VCPKG_ROOT}/scripts/buildsystems/vcpkg.cmake",
             "architecture": {
                 "value": "x64",
                 "strategy": "external"
@@ -17,8 +18,16 @@
         }
     ],
     "buildPresets": [
-        { "name": "debug", "configurePreset": "windows-msvc", "configuration": "Debug" },
-        { "name": "release", "configurePreset": "windows-msvc", "configuration": "Release" }
+        {
+            "name": "debug",
+            "configurePreset": "windows-msvc",
+            "configuration": "Debug"
+        },
+        {
+            "name": "release",
+            "configurePreset": "windows-msvc",
+            "configuration": "Release"
+        }
     ],
     "testPresets": [
         {
