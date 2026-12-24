@@ -6,14 +6,15 @@
             "displayName": "Windows MSVC x64 (Ninja)",
             "generator": "Ninja Multi-Config",
             "binaryDir": "${sourceDir}/build",
-            "toolchainFile": "$env{VCPKG_ROOT}/scripts/buildsystems/vcpkg.cmake",
+            "toolchainFile": "C:/vcpkg/scripts/buildsystems/vcpkg.cmake",
             "architecture": {
                 "value": "x64",
                 "strategy": "external"
             },
             "cacheVariables": {
                 "CMAKE_CXX_COMPILER": "cl",
-                "IOCPSERVER_BUILD_TESTS": "ON"
+                "IOCPSERVER_BUILD_TESTS": "ON",
+                "VCPKG_TARGET_TRIPLET": "x64-windows-static-md"
             }
         }
     ],
@@ -34,7 +35,9 @@
             "name": "debug",
             "configurePreset": "windows-msvc",
             "configuration": "Debug",
-            "output": { "outputOnFailure": true }
+            "output": {
+                "outputOnFailure": true
+            }
         }
     ]
 }

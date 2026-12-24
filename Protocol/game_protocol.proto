@@ -1,0 +1,17 @@
+syntax = "proto3";
+
+package protocol;
+
+// PacketHeader._id 에 들어가는 값
+enum PacketId {
+  PACKET_ID_NONE = 0;
+  PING = 1;
+  PONG = 2;
+}
+
+message Ping {
+    uint64 request_id = 1;
+}
+message Pong {
+    uint64 request_id = 1;
+}
