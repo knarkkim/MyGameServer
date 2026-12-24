@@ -1,0 +1,63 @@
+syntax = "proto3";
+
+package protocol;
+
+// PacketHeader._id 에 들어가는 값
+enum PacketId {
+  PACKET_ID_NONE = 0;
+  PING = 1;
+  PONG = 2;
+}
+
+message Ping {
+    uint64 request_id = 1;
+}
+message Pong {
+    uint64 request_id = 1;
+}
+
+message Vec2 {
+  int32 x = 1;
+  int32 y = 2;
+}
+
+message ReqPlayerMove {
+  // 위치/방향. 2D 탑뷰, 자주 바뀌는 값이라 Stat과 분리한다.
+  //   x, y : 월드 좌표 (1.0 = 1m)
+  //   yaw  : 바라보는 방향, 도 단위 [0, 360). 0 = +x(오른쪽), 반시계 방향으로 증가
+  message MoveInfo {
+    float x = 1;
+    float y = 2;
+    float yaw = 3;
+  }
+  
+  int64 account_id = 1;
+  MoveInfo move_info = 2;
+}
+
+message ReqPlayerStatUpdate {
+
+  // 능력치. 가끔 바뀌는 값.
+  //   speed : 초당 이동 거리 (월드 단위/초). 서버가 이동 검증에 쓴다
+  message StatInfo {
+    int32 player_id = 1;
+    int32 max_hp = 2;
+    int32 hp = 3;
+    float speed = 4;
+  }
+
+  int64 account_id = 1;
+  StatInfo stat_info = 2;
+}
+
+message ReqEnterRoom {
+  uint64 room_id = 1;
+  int32 player_id = 2;
+}
+
+message ResEnterRoom {
+  uint64 room_id = 1;
+  int32 player_id = 2;
+  int32 return_code = 3;
+}
+
