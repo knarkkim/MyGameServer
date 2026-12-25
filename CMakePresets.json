@@ -11,6 +11,9 @@
                 "value": "x64",
                 "strategy": "external"
             },
+            "environment": {
+                "VSLANG": "1033"
+            },
             "cacheVariables": {
                 "CMAKE_CXX_COMPILER": "cl",
                 "IOCPSERVER_BUILD_TESTS": "ON",
