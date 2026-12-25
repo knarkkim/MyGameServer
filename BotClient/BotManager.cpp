@@ -1,5 +1,6 @@
 #include "BotManager.h"
 
+#include "BotSession.h"
 #include "CoreMacro.h"
 #include "Service.h"
 
@@ -15,7 +16,7 @@ namespace Bot
 BotManager::BotManager(Common::IocpRuntime& runtime, std::shared_ptr<const BotConfig> config, ILoggerRef logger)
     : _runtime(runtime),
       _env{runtime.Jobs(), &runtime.Timer(), std::move(config), std::make_shared<BotResultCollector>(), std::move(logger)},
-      _handler(CreateBotPacketHandler())
+      _router(CreateBotPacketRouter())
 {
 }
 
@@ -37,8 +38,8 @@ int BotManager::Start()
         // ClientService 하나가 세션(연결) 하나를 만든다 -> 봇 하나당 하나
         auto service = std::make_shared<ClientService>(
             serverAddress, _runtime.Core(),
-            [weak = std::weak_ptr(context), log = _env.logger, handler = _handler] {
-                return std::make_shared<BotSession>(weak, log, handler);
+            [weak = std::weak_ptr(context), log = _env.logger, router = _router] {
+                return std::make_shared<BotSession>(weak, log, router);
             },
             1, _env.logger);
 

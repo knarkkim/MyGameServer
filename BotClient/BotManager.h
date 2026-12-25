@@ -3,7 +3,7 @@
 #include "BotConfig.h"
 #include "BotContext.h"
 #include "BotResult.h"
-#include "BotSession.h"
+#include "BotPacketRouter.h"
 #include "IocpRuntime.h"
 #include "Types.h"
 
@@ -45,7 +45,7 @@ private:
 
     Common::IocpRuntime& _runtime;
     BotEnvironment _env;
-    PacketHandlerRef _handler;
+    BotPacketRouterRef _router;
     std::vector<BotEntry> _bots;
 };
 } // namespace Bot
