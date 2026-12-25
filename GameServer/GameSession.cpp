@@ -7,8 +7,9 @@
 using namespace ServerCore;
 
 namespace GameServer {
-    GameSession::GameSession(ILoggerRef logger, PacketHandlerRef handler, RoomRef room, LoginManagerRef loginManager)
-    : _log(std::move(logger)), _handler(std::move(handler)), _room(room), _loginManager(std::move(loginManager))
+    GameSession::GameSession(ILoggerRef logger, PacketHandlerRef handler, RoomManagerRef roomManager, LoginManagerRef loginManager)
+    : _log(std::move(logger)), _handler(std::move(handler)), _roomManager(std::move(roomManager)),
+      _loginManager(std::move(loginManager))
     {
         SetLogger(_log);
     }
@@ -31,8 +32,8 @@ namespace GameServer {
         // 중복 로그인으로 이미 새 연결이 그 계정을 차지했다면 Unregister는 아무것도 지우지 않는다
         _loginManager->Unregister(user->GetAccountId(), user->GetId());
 
-        if (auto room = _room.lock())
-            room->DoAsync(&Room::Leave, user->GetId());
+        // 어느 방에 있었는지는 RoomManager가 알고 그 방에 Leave를 전달한다 (방 밖이었으면 아무 일 없음)
+        _roomManager->DoAsync(&RoomManager::Leave, user->GetId());
     }
 
     void GameSession::HandleReqLogIn(const protocol::ReqLogIn& packet)
@@ -103,20 +104,9 @@ namespace GameServer {
             return;
         }
 
-        // TODO : RoomManager가 생기면 room_id로 방을 찾는다. 지금은 방이 하나뿐이라 무시
-        auto room = _room.lock();
-        if (room == nullptr)
-        {
-            protocol::ResEnterRoom res;
-            res.set_return_code(ReturnCode::ROOM_NOT_FOUND);
-            res.set_room_id(packet.room_id());
-            if (auto buffer = protocol::PacketSerializer::Serialize(protocol::RES_ENTER_ROOM, res))
-                Send(buffer);
-            return;
-        }
-
-        // 결과(ResEnterRoom)는 Room Job 안에서 보낸다 (팀 배정, 인원 목록이 Room 상태이므로)
-        room->DoAsync(&Room::Enter, _user);
+        // 방 고르기는 RoomManager Job, 입장 처리와 결과(ResEnterRoom)는 그 Room의 Job에서 한다
+        // room_id == 0 이면 자동 배정
+        _roomManager->DoAsync(&RoomManager::RequestEnter, _user, packet.room_id());
     }
 
     void GameSession::OnRecv(const char* data, int len)

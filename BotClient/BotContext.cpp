@@ -15,7 +15,7 @@ namespace Bot
 {
 namespace
 {
-constexpr std::uint64_t ROOM_ID = 1;              // 지금은 서버에 방이 하나뿐
+constexpr std::uint64_t ROOM_ID = 0;              // 0 = 서버가 빈자리 있는 방에 자동 배정
 constexpr std::uint64_t ACCOUNT_ID_BASE = 10000; // 봇 계정 = 10000 + 봇 번호
 
 const char* ResultOf(protocol::Team myTeam, protocol::Team winTeam)

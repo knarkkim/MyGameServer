@@ -2,7 +2,7 @@
 #include "IocpRuntime.h"
 #include "PacketHandler.h"
 #include "PacketSerializer.h"
-#include "Room.h"
+#include "RoomManager.h"
 #include "Service.h"
 #include "SpdlogLogger.h"
 #include "TimeUtil.h"
@@ -71,16 +71,16 @@ namespace GameServer {
         if (!runtime.Start())
             return 1;
 
-        // 지금은 모든 세션이 들어가는 방 하나
+        // 방은 RoomManager가 필요할 때 만든다 (자동 배정 시 빈자리가 없으면 새 방)
         GameRuleConfig ruleConfig;              // 기본: 6:6, 3분, 목표 50킬
         ruleConfig.minPlayersToStart = minPlayersToStart;
-        auto room = std::make_shared<Room>(runtime.Jobs(), runtime.Timer(), ruleConfig, logger);
+        auto roomManager = std::make_shared<RoomManager>(runtime.Jobs(), runtime.Timer(), ruleConfig, logger);
         auto loginManager = std::make_shared<LoginManager>(MAX_USERS);
 
         auto service = std::make_shared<ServerService>(
             NetAddress(L"127.0.0.1", PORT), runtime.Core(),
-            [logger, handler, room, loginManager] {
-                return std::make_shared<GameSession>(logger, handler, room, loginManager);
+            [logger, handler, roomManager, loginManager] {
+                return std::make_shared<GameSession>(logger, handler, roomManager, loginManager);
             },
             ServerServiceOptions{.AcceptCount = 16}, logger);
 
@@ -98,8 +98,8 @@ namespace GameServer {
         // 종료 순서: Service 닫기 -> 런타임(워커, Winsock) 정리
         service->CloseService();
         service.reset();
-        runtime.Stop(); // Job 워커가 멈춘 뒤라 room에 남은 Job은 실행되지 않는다
-        room.reset();
+        runtime.Stop(); // Job 워커가 멈춘 뒤라 RoomManager / Room에 남은 Job은 실행되지 않는다
+        roomManager.reset();
 
         logger->Shutdown();
         return 0;

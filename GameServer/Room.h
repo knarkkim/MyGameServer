@@ -24,6 +24,11 @@ namespace protocol
 class PlayerSummary;
 }
 
+namespace GameServer
+{
+class RoomManager;
+}
+
 // 플레이어들이 모이는 공간이자 게임 한 판. JobQueue를 상속하므로 아래 멤버 함수는 DoAsync로 넣어서
 // Job 워커에서 "한 번에 하나씩" 실행된다 -> _players, _state에 lock이 필요 없다.
 //
@@ -36,11 +41,12 @@ namespace GameServer {
     class Room : public Common::JobQueue
     {
     public:
-        // 지금은 방이 하나뿐이다. TODO : RoomManager가 생기면 방마다 id 부여
-        static constexpr std::uint64_t ROOM_ID = 1;
+        // RoomManager가 만든다. 입장 결과와 상태 변화를 manager에게 보고한다
+        Room(std::uint64_t roomId, std::weak_ptr<RoomManager> manager, std::weak_ptr<Common::GlobalJobQueue> global,
+            Common::GlobalTimer& timer, GameRuleConfig ruleConfig, ServerCore::ILoggerRef logger);
 
-        Room(std::weak_ptr<Common::GlobalJobQueue> global, Common::GlobalTimer& timer, GameRuleConfig ruleConfig,
-            ServerCore::ILoggerRef logger);
+        // 생성 후 바뀌지 않으므로 어느 스레드에서 읽어도 된다
+        std::uint64_t GetId() const { return _roomId; }
     
         // 입장 요청 처리. 결과(ResEnterRoom)는 이 안에서 요청한 사용자에게 보낸다
         void Enter(UserRef user);
@@ -61,6 +67,10 @@ namespace GameServer {
 
         // 결과를 확정하고 Finished로 전이
         void Finish(const GameResult& result);
+
+        // ---- RoomManager 보고 (Job 안에서만) ----
+        void ReportEnterResult(std::uint64_t userId, bool accepted);
+        void ReportStatus();
 
         // ---- 스폰 (Job 안에서만) ----
         // 팀 스폰 지점의 slot번째 자리에 세우고 능력치를 초기값으로 채운다
@@ -83,6 +93,8 @@ namespace GameServer {
             Team team = Team::None;
         };
     
+        const std::uint64_t _roomId;
+        std::weak_ptr<RoomManager> _manager; // 방이 manager 수명을 붙잡지 않는다
         ServerCore::ILoggerRef _log;
         Common::GlobalTimer& _timer;
     

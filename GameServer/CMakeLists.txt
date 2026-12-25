@@ -8,6 +8,7 @@ add_executable(GameServer
     ProtoEnumConvert.h
     GameState.h
     Room.cpp Room.h
+    RoomManager.cpp RoomManager.h
 )
 target_link_libraries(GameServer PRIVATE NetRuntime Logging GameShared)
 

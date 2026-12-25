@@ -7,6 +7,7 @@
 #include "ProtoConvert.h"
 #include "ProtoEnumConvert.h"
 #include "ReturnCode.h"
+#include "RoomManager.h"
 #include "TimeUtil.h"
 
 #include <atomic>
@@ -33,9 +34,10 @@ namespace GameServer{
         }
     }
 
-    Room::Room(std::weak_ptr<Common::GlobalJobQueue> global, Common::GlobalTimer& timer, GameRuleConfig ruleConfig,
-        ILoggerRef logger)
-        : JobQueue(std::move(global)), _log(std::move(logger)), _timer(timer), _rule(ruleConfig)
+    Room::Room(std::uint64_t roomId, std::weak_ptr<RoomManager> manager, std::weak_ptr<Common::GlobalJobQueue> global,
+        Common::GlobalTimer& timer, GameRuleConfig ruleConfig, ILoggerRef logger)
+        : JobQueue(std::move(global)), _roomId(roomId), _manager(std::move(manager)), _log(std::move(logger)),
+          _timer(timer), _rule(ruleConfig)
     {
     }
 
@@ -49,6 +51,7 @@ namespace GameServer{
         if (_players.contains(playerId))
         {
             SendEnterResult(*user, ReturnCode::ALREADY_IN_ROOM);
+            ReportEnterResult(playerId, false);
             return;
         }
 
@@ -57,6 +60,7 @@ namespace GameServer{
         {
             SERVER_LOG_INFOF(_log, "Room enter rejected. player={}, state={}", playerId, ToString(_state));
             SendEnterResult(*user, ReturnCode::GAME_IN_PROGRESS);
+            ReportEnterResult(playerId, false);
             return;
         }
 
@@ -66,6 +70,7 @@ namespace GameServer{
             SERVER_LOG_INFOF(_log, "Room enter rejected. player={}, reason=full ({}/{})", playerId,
                 _rule.PlayerCount(), _rule.Config().MaxPlayers());
             SendEnterResult(*user, ReturnCode::ROOM_FULL);
+            ReportEnterResult(playerId, false);
             return;
         }
 
@@ -73,7 +78,7 @@ namespace GameServer{
         auto player = std::make_shared<Player>(user, team);
         Spawn(*player, _rule.TeamPlayerCount(team) - 1);
         _players[playerId] = player;
-        SERVER_LOG_INFOF(_log, "Room enter. player={}, team={}, players={} (Blue {} : Red {})", playerId,
+        SERVER_LOG_INFOF(_log, "Room enter. room={}, player={}, team={}, players={} (Blue {} : Red {})", _roomId, playerId,
             ToString(team), _players.size(), _rule.TeamPlayerCount(Team::Blue), _rule.TeamPlayerCount(Team::Red));
 
         // 1) 들어온 본인에게: 결과 + 내 팀 + 현재 방 상태와 인원 목록
@@ -84,8 +89,12 @@ namespace GameServer{
         FillPlayerSummary(*player, *ntf.mutable_player());
         BroadcastExcept(protocol::PacketSerializer::Serialize(protocol::NTF_PLAYER_ENTER, ntf), playerId);
 
+        ReportEnterResult(playerId, true);
+
         if (_state == GameState::Ready && _rule.CanStart())
-            ChangeState(GameState::Countdown);
+            ChangeState(GameState::Countdown); // 상태 보고는 ChangeState 안에서
+        else
+            ReportStatus();
     }
 
     void Room::Leave(std::uint64_t playerId)
@@ -96,7 +105,8 @@ namespace GameServer{
 
         const Team team = _rule.GetTeam(playerId);
         _rule.RemovePlayer(playerId);
-        SERVER_LOG_INFOF(_log, "Room leave. player={}, team={}, players={}", playerId, ToString(team), _players.size());
+        SERVER_LOG_INFOF(_log, "Room leave. room={}, player={}, team={}, players={}", _roomId, playerId, ToString(team),
+            _players.size());
 
         if (_state == GameState::Playing)
             _leftPlayers.push_back(LeftPlayer{playerId, team});
@@ -114,6 +124,8 @@ namespace GameServer{
             if (auto result = _rule.CheckForfeit())
                 Finish(*result);
         }
+
+        ReportStatus(); // 인원 변화 (상태가 바뀌었다면 최신 상태로 한 번 더 보고)
     }
 
     void Room::Broadcast(SendBufferRef buffer)
@@ -165,11 +177,13 @@ namespace GameServer{
             return false;
         }
 
-        SERVER_LOG_INFOF(_log, "Game state {} -> {} (players={})", ToString(_state), ToString(next), _players.size());
+        SERVER_LOG_INFOF(_log, "Game state {} -> {} (room={}, players={})", ToString(_state), ToString(next), _roomId,
+            _players.size());
 
         _state = next;
         ++_stateSerial; // 이전 상태에서 걸어 둔 타이머를 무효화
         OnEnterState(next);
+        ReportStatus();
         return true;
     }
 
@@ -240,6 +254,22 @@ namespace GameServer{
     }
 
     // ---------------------------------------------------------------------
+    // RoomManager 보고
+    // ---------------------------------------------------------------------
+
+    void Room::ReportEnterResult(std::uint64_t userId, bool accepted)
+    {
+        if (auto manager = _manager.lock())
+            manager->DoAsync(&RoomManager::OnEnterResult, _roomId, userId, accepted);
+    }
+
+    void Room::ReportStatus()
+    {
+        if (auto manager = _manager.lock())
+            manager->DoAsync(&RoomManager::OnRoomStatus, _roomId, _state, static_cast<int>(_players.size()));
+    }
+
+    // ---------------------------------------------------------------------
     // 스폰
     // ---------------------------------------------------------------------
 
@@ -281,7 +311,7 @@ namespace GameServer{
     {
         protocol::ResEnterRoom res;
         res.set_return_code(returnCode);
-        res.set_room_id(ROOM_ID);
+        res.set_room_id(_roomId);
         res.set_player_id(user.GetId());
 
         if (returnCode == ReturnCode::OK)
