@@ -8,6 +8,8 @@
 #include "SpdlogLogger.h"
 #include "GameSession.h"
 
+#include <algorithm>
+#include <cstdlib>
 #include <iostream>
 #include <memory>
 #include <string>
@@ -64,7 +66,7 @@ PacketHandlerRef CreatePacketHandler(ILoggerRef logger)
 } // namespace
 
 namespace GameServer {
-    int Run()
+    int Run(int minPlayersToStart)
     {
         ILoggerRef logger = std::make_shared<Logging::SpdlogLogger>("GameServer");
         PacketHandlerRef handler = CreatePacketHandler(logger);
@@ -74,7 +76,9 @@ namespace GameServer {
             return 1;
 
         // 지금은 모든 세션이 들어가는 방 하나
-        auto room = std::make_shared<Room>(runtime.Jobs(), runtime.Timer(), logger);
+        GameRuleConfig ruleConfig;              // 기본: 6:6, 3분, 목표 50킬
+        ruleConfig.minPlayersToStart = minPlayersToStart;
+        auto room = std::make_shared<Room>(runtime.Jobs(), runtime.Timer(), ruleConfig, logger);
 
         auto service = std::make_shared<ServerService>(
             NetAddress(L"127.0.0.1", PORT), runtime.Core(),
@@ -104,7 +108,12 @@ namespace GameServer {
 }
 
 // 프로그램 진입점은 반드시 전역 네임스페이스의 main이어야 한다
-int main()
+// 사용법: GameServer [시작 최소 인원]   (기본 12. 봇 몇 개로 테스트할 때만 낮춘다)
+int main(int argc, char* argv[])
 {
-    return GameServer::Run();
+    int minPlayersToStart = GameServer::GameRuleConfig{}.minPlayersToStart;
+    if (argc > 1)
+        minPlayersToStart = (std::max)(1, std::atoi(argv[1]));
+
+    return GameServer::Run(minPlayersToStart);
 }

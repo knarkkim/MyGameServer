@@ -2,6 +2,7 @@ add_executable(GameServer
     main.cpp
     GameSession.cpp GameSession.h
     Player.cpp Player.h
+    GameRule.cpp GameRule.h
     GameState.h
     Room.cpp Room.h
 )

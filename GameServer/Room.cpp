@@ -7,8 +7,9 @@
 using namespace ServerCore;
 
 namespace GameServer{
-    Room::Room(std::weak_ptr<Common::GlobalJobQueue> global, Common::GlobalTimer& timer, ILoggerRef logger)
-        : JobQueue(std::move(global)), _log(std::move(logger)), _timer(timer)
+    Room::Room(std::weak_ptr<Common::GlobalJobQueue> global, Common::GlobalTimer& timer, GameRuleConfig ruleConfig,
+        ILoggerRef logger)
+        : JobQueue(std::move(global)), _log(std::move(logger)), _timer(timer), _rule(ruleConfig)
     {
     }
 
@@ -26,10 +27,19 @@ namespace GameServer{
             return;
         }
 
-        _players[playerId] = std::move(player);
-        SERVER_LOG_INFOF(_log, "Room enter. player={}, players={}", playerId, _players.size());
+        const Team team = _rule.AddPlayer(playerId);
+        if (team == Team::None)
+        {
+            SERVER_LOG_INFOF(_log, "Room enter rejected. player={}, reason=full ({}/{})", playerId,
+                _rule.PlayerCount(), _rule.Config().MaxPlayers());
+            return;
+        }
 
-        if (_state == GameState::Ready && _players.size() >= MIN_PLAYERS)
+        _players[playerId] = std::move(player);
+        SERVER_LOG_INFOF(_log, "Room enter. player={}, team={}, players={} (Blue {} : Red {})", playerId,
+            ToString(team), _players.size(), _rule.TeamPlayerCount(Team::Blue), _rule.TeamPlayerCount(Team::Red));
+
+        if (_state == GameState::Ready && _rule.CanStart())
             ChangeState(GameState::Countdown);
     }
 
@@ -39,18 +49,44 @@ namespace GameServer{
         if (_players.erase(playerId) == 0)
             return;
 
-        SERVER_LOG_INFOF(_log, "Room leave. player={}, players={}", playerId, _players.size());
+        const Team team = _rule.GetTeam(playerId);
+        _rule.RemovePlayer(playerId);
+        SERVER_LOG_INFOF(_log, "Room leave. player={}, team={}, players={}", playerId, ToString(team), _players.size());
 
-        if (_state == GameState::Countdown && _players.size() < MIN_PLAYERS)
+        if (_state == GameState::Countdown && !_rule.CanStart())
+        {
             ChangeState(GameState::Ready);
-        else if (_state == GameState::Playing && _players.empty())
-            ChangeState(GameState::Finished);
+        }
+        else if (_state == GameState::Playing)
+        {
+            if (auto result = _rule.CheckForfeit())
+                Finish(*result);
+        }
     }
 
     void Room::Broadcast(SendBufferRef buffer)
     {
         for (auto& [playerId, player] : _players)
             player->Send(buffer);
+    }
+
+    void Room::OnKill(std::uint64_t killerId, std::uint64_t victimId)
+    {
+        if (_state != GameState::Playing)
+            return;
+
+        auto killResult = _rule.OnKill(killerId, victimId);
+        SERVER_LOG_DEBUGF(_log, "Kill. killer={}, victim={}, score Blue {} : Red {}", killerId, victimId,
+            _rule.Score(Team::Blue), _rule.Score(Team::Red));
+
+        if (killResult)
+            Finish(*killResult);
+    }
+
+    void Room::Finish(const GameResult& result)
+    {
+        _result = result;
+        ChangeState(GameState::Finished);
     }
 
     bool Room::ChangeState(GameState next)
@@ -76,14 +112,27 @@ namespace GameServer{
         case GameState::Ready:
             break;
         case GameState::Countdown:
-            ScheduleStateTimeout(COUNTDOWN_TIME);
+            ScheduleStateTimeout(_rule.Config().countdownTime);
             break;
         case GameState::Playing:
             // TODO : S_GameStart 브로드캐스트
-            ScheduleStateTimeout(PLAY_TIME);
+            _rule.ResetScore();
+            ScheduleStateTimeout(_rule.Config().matchTime);
             break;
         case GameState::Finished:
             // TODO : S_GameEnd 브로드캐스트, GameResult 기록
+            if (!_result)
+            {
+                SERVER_LOG_ERRORF(_log, "Game result. winner={}, reason={}, score Blue {} : Red {}",
+                    _result->winner == Team::None ? "Draw" : ToString(_result->winner), ToString(_result->reason),
+                    _result->blueScore, _result->redScore);
+            }
+            else
+            {
+                SERVER_LOG_INFOF(_log, "Game result. winner={}, reason={}, score Blue {} : Red {}",
+                    _result->winner == Team::None ? "Draw" : ToString(_result->winner), ToString(_result->reason),
+                    _result->blueScore, _result->redScore);
+            }
             break;
         }
     }
@@ -112,7 +161,7 @@ namespace GameServer{
             ChangeState(GameState::Playing);
             break;
         case GameState::Playing:
-            ChangeState(GameState::Finished); // 제한 시간 종료
+            Finish(_rule.OnTimeUp()); // 경기 시간 종료 -> 점수 비교
             break;
         default:
             break;
