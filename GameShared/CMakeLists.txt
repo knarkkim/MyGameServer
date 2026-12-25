@@ -21,7 +21,14 @@ protobuf_generate(
     LANGUAGE cpp
     IMPORT_DIRS ${CMAKE_CURRENT_SOURCE_DIR}
     PROTOC_OUT_DIR ${CMAKE_CURRENT_BINARY_DIR}
+    OUT_VAR GAME_PROTO_GENERATED   # 생성되는 .pb.h / .pb.cc 목록
 )
+
+# 생성 전용 target: protoc만 실행하고 컴파일은 하지 않는다.
+# VS Code: Ctrl+Shift+P -> CMake: Build Target -> GenerateProto
+# 터미널: cmake --build build --config Debug --target GenerateProto
+# .proto가 늘어나도 protobuf_generate가 모두 GAME_PROTO_GENERATED에 넣으므로 여기는 그대로 둔다.
+add_custom_target(GenerateProto DEPENDS ${GAME_PROTO_GENERATED})
 
 # 사용하는 쪽에서 #include "game_protocol.pb.h"가 되도록 생성 폴더를 PUBLIC으로 노출
 target_include_directories(GameShared PUBLIC
