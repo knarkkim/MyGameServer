@@ -28,6 +28,8 @@ public:
 
     void Start(const protocol::NtfGameStart& packet);
     void Stop();
+    // 게임 종료 결과의 내 kills/deaths를 봇이 NtfPlayerAttack으로 센 값과 비교한다 (다르면 경고). Stop 전에 부른다
+    void VerifyResult(const protocol::NtfGameEnd& packet) const;
 
     void OnNtfWorldSnapshot(const protocol::NtfWorldSnapshot& packet);
     void OnNtfPlayerAttack(const protocol::NtfPlayerAttack& packet);

@@ -76,6 +76,35 @@ void CombatModule::Stop()
     _combat = {};
 }
 
+void CombatModule::VerifyResult(const protocol::NtfGameEnd& packet) const
+{
+    if (!_combat.active)
+        return;
+
+    for (const auto& result : packet.results())
+    {
+        if (result.player_id() != _combat.myId)
+            continue;
+
+        // 처치는 전부 NtfPlayerAttack으로 방송되고 TCP라 유실이 없으므로 정확히 같아야 한다
+        if (result.kills() != _combat.kills || result.deaths() != _combat.deaths)
+        {
+            SERVER_LOG_WARNF(Bot().Log(),
+                "[Bot {}] result mismatch. server kills={} deaths={}, counted kills={} deaths={}", Bot().GetId(),
+                result.kills(), result.deaths(), _combat.kills, _combat.deaths);
+        }
+        else
+        {
+            SERVER_LOG_DEBUGF(Bot().Log(), "[Bot {}] result verified. kills={}, deaths={}", Bot().GetId(), result.kills(),
+                result.deaths());
+        }
+        return;
+    }
+
+    SERVER_LOG_WARNF(Bot().Log(), "[Bot {}] my result missing in NtfGameEnd. player={}, results={}", Bot().GetId(),
+        _combat.myId, packet.results_size());
+}
+
 void CombatModule::CancelThinkTimer()
 {
     ++_serial; // 이미 큐에 들어간 Think Job도 무효로

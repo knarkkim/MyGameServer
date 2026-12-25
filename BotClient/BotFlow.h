@@ -3,6 +3,7 @@
 namespace protocol
 {
 class NtfGameStart;
+class NtfGameEnd;
 }
 
 namespace Bot
@@ -24,7 +25,7 @@ public:
     void OnConnected();
     void OnLoggedIn();
     void OnGameStarted(const protocol::NtfGameStart& packet);
-    void OnGameEnded();
+    void OnGameEnded(const protocol::NtfGameEnd& packet);
 
 private:
     BotContext& _bot;

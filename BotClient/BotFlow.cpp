@@ -22,8 +22,9 @@ void BotFlow::OnGameStarted(const protocol::NtfGameStart& packet)
     _bot.Get<CombatModule>().Start(packet);
 }
 
-void BotFlow::OnGameEnded()
+void BotFlow::OnGameEnded(const protocol::NtfGameEnd& packet)
 {
+    _bot.Get<CombatModule>().VerifyResult(packet);
     _bot.Get<CombatModule>().Stop();
     _bot.Complete();
 }

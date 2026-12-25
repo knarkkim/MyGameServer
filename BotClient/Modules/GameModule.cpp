@@ -61,6 +61,6 @@ void GameModule::OnNtfGameEnd(const protocol::NtfGameEnd& packet)
         protocol::Team_Name(packet.win_team()), protocol::GameEndReason_Name(packet.reason()), packet.blue_score(),
         packet.red_score(), packet.play_time_ms());
 
-    Bot().Flow().OnGameEnded();
+    Bot().Flow().OnGameEnded(packet);
 }
 } // namespace Bot
