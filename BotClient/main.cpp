@@ -1,46 +1,66 @@
+#include "BotConfig.h"
 #include "BotManager.h"
+#include "CoreMacro.h"
 #include "IocpRuntime.h"
 #include "SpdlogLogger.h"
 
 #include <chrono>
-#include <cstdlib>
+#include <iostream>
 #include <memory>
-#include <thread>
 
 using namespace ServerCore;
 
 namespace
 {
-constexpr ushort PORT = 7777;
-constexpr int WORKER_COUNT = 2;
-constexpr auto STAY_CONNECTED = std::chrono::seconds(5); // 카운트다운(3초) 뒤 게임 시작까지 받도록 여유
-constexpr auto STOP_TIMEOUT = std::chrono::seconds(2);
+enum ExitCode : int
+{
+    EXIT_ALL_SUCCEEDED = 0, // 모든 봇이 목표(게임 종료)까지 성공
+    EXIT_SOME_FAILED = 1,   // 실패하거나 기한 안에 못 끝낸 봇이 있다
+    EXIT_BAD_ARGUMENTS = 2,
+    EXIT_START_FAILED = 3,
+};
 } // namespace
 
-// 사용법: BotClient [봇 수]   (기본 1)
+// 사용법: BotClient [봇 수] [--옵션=값 ...]   (BotClient --help)
 int main(int argc, char* argv[])
 {
-    int botCount = (argc > 1) ? std::atoi(argv[1]) : 1;
-    if (botCount < 1)
-        botCount = 1;
+    const auto parsed = Bot::ParseBotConfig(argc, argv);
+    if (!parsed.config.has_value())
+    {
+        if (!parsed.error.empty())
+            std::cerr << parsed.error << "\n";
+        std::cerr << Bot::BotConfigUsage();
+        return parsed.error.empty() ? EXIT_ALL_SUCCEEDED : EXIT_BAD_ARGUMENTS;
+    }
+    const auto config = std::make_shared<const Bot::BotConfig>(*parsed.config);
 
     ILoggerRef logger = std::make_shared<Logging::SpdlogLogger>("BotClient");
 
-    Common::IocpRuntime runtime(logger, WORKER_COUNT);
+    Common::IocpRuntime runtime(logger, config->workerCount);
     if (!runtime.Start())
-        return 1;
+        return EXIT_START_FAILED;
 
+    Bot::BotRunSummary summary;
     {
-        Bot::BotManager manager(runtime, logger);
-        manager.Start(botCount, NetAddress(L"127.0.0.1", PORT));
+        Bot::BotManager manager(runtime, config, logger);
+        manager.Start();
 
-        std::this_thread::sleep_for(STAY_CONNECTED);
+        const auto runTimeout = config->EffectiveRunTimeout();
+        SERVER_LOG_INFOF(logger, "running {} bots against {}:{} (run timeout {}s)", config->botCount, config->host,
+            config->port, runTimeout.count());
+
+        if (!manager.WaitForCompletion(runTimeout))
+            SERVER_LOG_WARNF(logger, "run timeout. some bots did not finish");
+
+        summary = manager.Summarize();
 
         // 봇들의 Disconnected 처리까지 끝난 뒤에 런타임(Job 워커)을 멈춘다
-        manager.Stop(STOP_TIMEOUT);
+        manager.Stop(config->stopTimeout);
     }
+
+    summary.Log(logger);
 
     runtime.Stop();
     logger->Shutdown();
-    return 0;
+    return summary.AllSucceeded() ? EXIT_ALL_SUCCEEDED : EXIT_SOME_FAILED;
 }

@@ -22,6 +22,12 @@ struct DisconnectedEvent
 {
 };
 
+// 단계 기한 타이머가 만료됨. 예약할 때의 단계 번호가 지금과 다르면 이미 지난 단계라 무시한다.
+struct StateTimeoutEvent
+{
+    std::uint64_t stateSerial = 0;
+};
+
 struct PongEvent
 {
     std::uint64_t requestId = 0;
@@ -79,6 +85,6 @@ struct GameEndEvent
     std::int32_t playTimeMs = 0;
 };
 
-using BotEvent = std::variant<ConnectedEvent, DisconnectedEvent, PongEvent, LogInResultEvent, EnterRoomResultEvent, PlayerEnteredEvent,
+using BotEvent = std::variant<ConnectedEvent, DisconnectedEvent, StateTimeoutEvent, PongEvent, LogInResultEvent, EnterRoomResultEvent, PlayerEnteredEvent,
     PlayerLeftEvent, CountdownEvent, GameStartEvent, GameEndEvent>;
 } // namespace Bot

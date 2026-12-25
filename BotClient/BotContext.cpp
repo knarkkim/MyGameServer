@@ -8,6 +8,7 @@
 #include "TimeUtil.h"
 
 #include <chrono>
+#include <format>
 
 using namespace ServerCore;
 
@@ -15,8 +16,7 @@ namespace Bot
 {
 namespace
 {
-constexpr std::uint64_t ROOM_ID = 0;              // 0 = 서버가 빈자리 있는 방에 자동 배정
-constexpr std::uint64_t ACCOUNT_ID_BASE = 10000; // 봇 계정 = 10000 + 봇 번호
+constexpr std::uint64_t ROOM_ID = 0; // 0 = 서버가 빈자리 있는 방에 자동 배정
 
 const char* ResultOf(protocol::Team myTeam, protocol::Team winTeam)
 {
@@ -26,32 +26,27 @@ const char* ResultOf(protocol::Team myTeam, protocol::Team winTeam)
 }
 } // namespace
 
-const char* ToString(BotState state)
+BotContext::BotContext(const BotEnvironment& env, int botId)
+    : JobQueue(env.jobs), _botId(botId), _env(env), _config(*_env.config), _log(_env.logger),
+      _startedAt(Clock::now()), _accountId(_config.accountIdBase + static_cast<std::uint64_t>(botId))
 {
-    switch (state)
-    {
-    case BotState::Connecting:   return "Connecting";
-    case BotState::Connected:    return "Connected";
-    case BotState::LoggingIn:    return "LoggingIn";
-    case BotState::LoggedIn:     return "LoggedIn";
-    case BotState::EnteringRoom: return "EnteringRoom";
-    case BotState::InRoom:       return "InRoom";
-    case BotState::Playing:      return "Playing";
-    case BotState::Finished:     return "Finished";
-    case BotState::Disconnected: return "Disconnected";
-    default:                     return "Unknown";
-    }
 }
 
-BotContext::BotContext(std::weak_ptr<Common::GlobalJobQueue> global, int botId, ILoggerRef logger)
-    : JobQueue(std::move(global)), _botId(botId), _log(std::move(logger)),
-      _accountId(ACCOUNT_ID_BASE + static_cast<std::uint64_t>(botId))
+void BotContext::Start()
 {
+    DoAsync(&BotContext::OnStart);
 }
 
 void BotContext::Post(BotEvent event)
 {
     DoAsync(&BotContext::Handle, std::move(event));
+}
+
+void BotContext::OnStart()
+{
+    // 접속이 Start보다 먼저 끝났을 수도 있다. 그때는 이미 다음 단계의 기한이 걸려 있다
+    if (_state == BotState::Connecting)
+        ArmStateTimeout(_config.timeouts.connect);
 }
 
 void BotContext::Handle(BotEvent event)
@@ -83,10 +78,22 @@ void BotContext::OnEvent(const ConnectedEvent& event)
 void BotContext::OnEvent(const DisconnectedEvent&)
 {
     _session.reset();
-    ChangeState(BotState::Disconnected);
     SERVER_LOG_INFOF(_log, "[Bot {}] disconnected", _botId);
 
+    // 끝나기 전에 끊겼으면 끊긴 단계에서 실패
+    Fail("disconnected");
+    ChangeState(BotState::Disconnected);
+
     _disconnected.store(true);
+}
+
+void BotContext::OnEvent(const StateTimeoutEvent& event)
+{
+    if (event.stateSerial != _stateSerial)
+        return; // 이미 지난 단계의 타이머
+
+    _stateTimerId = Common::GlobalTimer::INVALID_TIMER_ID; // 실행된 타이머라 취소할 필요 없다
+    Fail("timeout");
 }
 
 // ---------------------------------------------------------------------
@@ -131,7 +138,7 @@ void BotContext::SendPing()
 }
 
 // ---------------------------------------------------------------------
-// 방 / 게임
+// 로그인 / 방 / 게임
 // ---------------------------------------------------------------------
 
 void BotContext::SendLogIn()
@@ -141,10 +148,10 @@ void BotContext::SendLogIn()
 
     if (!Send(protocol::PacketSerializer::Serialize(protocol::REQ_LOG_IN, req)))
     {
-        SERVER_LOG_WARNF(_log, "[Bot {}] ReqLogIn send failed", _botId);
+        Fail("ReqLogIn send failed");
         return;
     }
-    ChangeState(BotState::LoggingIn);
+    ChangeState(BotState::LoggingIn, _config.timeouts.login);
 }
 
 void BotContext::OnEvent(const LogInResultEvent& event)
@@ -157,9 +164,7 @@ void BotContext::OnEvent(const LogInResultEvent& event)
 
     if (event.returnCode != ReturnCode::OK)
     {
-        SERVER_LOG_WARNF(_log, "[Bot {}] login failed. account={}, return_code={}", _botId, _accountId,
-            event.returnCode);
-        ChangeState(BotState::Connected);
+        Fail(std::format("login rejected (return_code={})", event.returnCode));
         return;
     }
 
@@ -176,10 +181,10 @@ void BotContext::SendEnterRoom()
 
     if (!Send(protocol::PacketSerializer::Serialize(protocol::REQ_ENTER_ROOM, req)))
     {
-        SERVER_LOG_WARNF(_log, "[Bot {}] ReqEnterRoom send failed", _botId);
+        Fail("ReqEnterRoom send failed");
         return;
     }
-    ChangeState(BotState::EnteringRoom);
+    ChangeState(BotState::EnteringRoom, _config.timeouts.enterRoom);
 }
 
 void BotContext::OnEvent(const EnterRoomResultEvent& event)
@@ -192,8 +197,7 @@ void BotContext::OnEvent(const EnterRoomResultEvent& event)
 
     if (event.returnCode != ReturnCode::OK)
     {
-        SERVER_LOG_WARNF(_log, "[Bot {}] enter room failed. return_code={}", _botId, event.returnCode);
-        ChangeState(BotState::LoggedIn);
+        Fail(std::format("enter room rejected (return_code={})", event.returnCode));
         return;
     }
 
@@ -203,7 +207,7 @@ void BotContext::OnEvent(const EnterRoomResultEvent& event)
     SERVER_LOG_INFOF(_log, "[Bot {}] entered room. player={}, team={}, room_state={}, players={}", _botId, _playerId,
         protocol::Team_Name(_team), protocol::GameState_Name(event.roomState), _roomPlayerCount);
 
-    ChangeState(BotState::InRoom);
+    ChangeState(BotState::InRoom, _config.timeouts.waitGameStart);
 }
 
 void BotContext::OnEvent(const PlayerEnteredEvent& event)
@@ -239,7 +243,7 @@ void BotContext::OnEvent(const GameStartEvent& event)
     SERVER_LOG_INFOF(_log, "[Bot {}] game started. game_id={}, players={}, match_time={}ms, target_kills={}", _botId,
         _gameId, event.playerCount, event.matchTimeMs, event.targetKills);
 
-    ChangeState(BotState::Playing);
+    ChangeState(BotState::Playing, _config.timeouts.play);
 }
 
 void BotContext::OnEvent(const GameEndEvent& event)
@@ -256,7 +260,7 @@ void BotContext::OnEvent(const GameEndEvent& event)
         protocol::Team_Name(event.winTeam), protocol::GameEndReason_Name(event.reason), event.blueScore,
         event.redScore, event.playTimeMs);
 
-    ChangeState(BotState::Finished);
+    Complete();
 }
 
 // ---------------------------------------------------------------------
@@ -272,12 +276,73 @@ bool BotContext::Send(SendBufferRef buffer)
     return session->TrySend(_connectionId, std::move(buffer));
 }
 
-void BotContext::ChangeState(BotState next)
+void BotContext::ChangeState(BotState next, std::optional<Seconds> timeout)
 {
-    if (_state == next)
+    if (_state != next)
+    {
+        SERVER_LOG_DEBUGF(_log, "[Bot {}] {} -> {}", _botId, ToString(_state), ToString(next));
+        _state = next;
+        _publishedState.store(next);
+    }
+
+    ++_stateSerial;
+    CancelStateTimeout();
+    if (timeout.has_value())
+        ArmStateTimeout(*timeout);
+}
+
+void BotContext::ArmStateTimeout(Seconds timeout)
+{
+    CancelStateTimeout();
+
+    // 타이머 스레드에서는 이벤트만 넣는다. 봇이 이미 사라졌으면 아무것도 하지 않는다
+    std::weak_ptr<BotContext> weak = std::static_pointer_cast<BotContext>(shared_from_this());
+    _stateTimerId = _env.timer->Schedule(timeout, [weak, serial = _stateSerial] {
+        if (auto self = weak.lock())
+            self->Post(StateTimeoutEvent{serial});
+    });
+}
+
+void BotContext::CancelStateTimeout()
+{
+    if (_stateTimerId == Common::GlobalTimer::INVALID_TIMER_ID)
         return;
 
-    SERVER_LOG_DEBUGF(_log, "[Bot {}] {} -> {}", _botId, ToString(_state), ToString(next));
-    _state = next;
+    _env.timer->Cancel(_stateTimerId);
+    _stateTimerId = Common::GlobalTimer::INVALID_TIMER_ID;
+}
+
+void BotContext::Complete()
+{
+    Finish(BotOutcome::Succeeded, {});
+}
+
+void BotContext::Fail(std::string reason)
+{
+    Finish(BotOutcome::Failed, std::move(reason));
+}
+
+void BotContext::Finish(BotOutcome outcome, std::string reason)
+{
+    if (_reported)
+        return;
+
+    const BotState stage = _state;
+    const auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now() - _startedAt);
+    const bool succeeded = outcome == BotOutcome::Succeeded;
+
+    if (succeeded)
+        SERVER_LOG_INFOF(_log, "[Bot {}] succeeded in {}ms", _botId, elapsed.count());
+    else
+        SERVER_LOG_WARNF(_log, "[Bot {}] failed at {}: {} ({}ms)", _botId, ToString(stage), reason, elapsed.count());
+
+    _reported = true;
+    _env.results->Report(BotResult{_botId, outcome, stage, std::move(reason), elapsed});
+
+    ChangeState(succeeded ? BotState::Finished : BotState::Failed);
+
+    // 할 일이 끝났으니 이번 연결을 닫는다 (Disconnected 이벤트가 뒤따른다)
+    if (auto session = _session.lock())
+        session->TryDisconnect(_connectionId, succeeded ? "bot finished" : "bot failed");
 }
 } // namespace Bot
