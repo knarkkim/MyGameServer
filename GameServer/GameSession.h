@@ -23,6 +23,8 @@ namespace GameServer {
         // ---- 패킷 핸들러에서 호출 (OnRecv와 같은 흐름) ----
         void HandleReqLogIn(const protocol::ReqLogIn& packet);
         void HandleReqEnterRoom(const protocol::ReqEnterRoom& packet);
+        void HandleReqPlayerMove(const protocol::ReqPlayerMove& packet);
+        void HandleReqPlayerAttack(const protocol::ReqPlayerAttack& packet);
     
     protected:
         void OnConnected() override;

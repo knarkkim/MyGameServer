@@ -10,7 +10,10 @@
 #include "RoomManager.h"
 #include "TimeUtil.h"
 
+#include <algorithm>
 #include <atomic>
+#include <cmath>
+#include <numbers>
 
 using namespace ServerCore;
 
@@ -78,6 +81,7 @@ namespace GameServer{
         auto player = std::make_shared<Player>(user, team);
         Spawn(*player, _rule.TeamPlayerCount(team) - 1);
         _players[playerId] = player;
+        user->SetRoom(std::static_pointer_cast<Room>(shared_from_this())); // 인게임 패킷 라우팅용
         SERVER_LOG_INFOF(_log, "Room enter. room={}, player={}, team={}, players={} (Blue {} : Red {})", _roomId, playerId,
             ToString(team), _players.size(), _rule.TeamPlayerCount(Team::Blue), _rule.TeamPlayerCount(Team::Red));
 
@@ -100,8 +104,13 @@ namespace GameServer{
     void Room::Leave(std::uint64_t playerId)
     {
         // Player는 연결마다 새로 만들어지므로 id만으로 충분하다 (재사용된 Session과 섞이지 않는다)
-        if (_players.erase(playerId) == 0)
+        const auto it = _players.find(playerId);
+        if (it == _players.end())
             return;
+
+        const PlayerRef player = it->second;
+        _players.erase(it);
+        player->GetUser()->SetRoom({});
 
         const Team team = _rule.GetTeam(playerId);
         _rule.RemovePlayer(playerId);
@@ -109,7 +118,7 @@ namespace GameServer{
             _players.size());
 
         if (_state == GameState::Playing)
-            _leftPlayers.push_back(LeftPlayer{playerId, team});
+            _leftPlayers.push_back(LeftPlayer{playerId, team, player->Kills(), player->Deaths()});
 
         protocol::NtfPlayerLeaveRoom ntf;
         ntf.set_player_id(playerId);
@@ -150,17 +159,31 @@ namespace GameServer{
         }
     }
 
-    void Room::OnKill(std::uint64_t killerId, std::uint64_t victimId)
+    void Room::OnMoveInput(std::uint64_t userId, MoveInput input)
     {
         if (_state != GameState::Playing)
             return;
 
-        auto killResult = _rule.OnKill(killerId, victimId);
-        SERVER_LOG_DEBUGF(_log, "Kill. killer={}, victim={}, score Blue {} : Red {}", killerId, victimId,
-            _rule.Score(Team::Blue), _rule.Score(Team::Red));
+        // 라우팅 캐시는 사본이므로 정말 이 방에 있는지 다시 확인한다
+        const auto it = _players.find(userId);
+        if (it == _players.end())
+            return;
 
-        if (killResult)
-            Finish(*killResult);
+        // NaN/무한대 같은 비정상 값은 버린다 (이동 계산을 오염시키지 않게)
+        if (!std::isfinite(input.forward) || !std::isfinite(input.right) || !std::isfinite(input.yaw))
+            return;
+
+        it->second->AcceptMoveInput(input); // 오래된/중복 순번이면 무시된다
+    }
+
+    void Room::OnAttackInput(std::uint64_t userId, AttackInput input)
+    {
+        if (_state != GameState::Playing || !std::isfinite(input.yaw))
+            return;
+        if (!_players.contains(userId) || _pendingAttacks.size() >= MAX_PENDING_ATTACKS)
+            return;
+
+        _pendingAttacks.emplace_back(userId, input);
     }
 
     void Room::Finish(const GameResult& result)
@@ -203,6 +226,7 @@ namespace GameServer{
             _gameId = GenerateGameId();
             _gameStartedAt = std::chrono::steady_clock::now();
             _leftPlayers.clear();
+            _pendingAttacks.clear();
             _rule.ResetScore();
             SpawnAll();
             BroadcastGameStart();
@@ -315,7 +339,11 @@ namespace GameServer{
         // 목표 틱까지 고정 dt로 진행. 늦게 깨어나면 여러 번, 일찍 깨어나면 0번
         const auto advance = _tickClock.Advance(now);
         for (int i = 0; i < advance.steps; ++i)
+        {
             SimulateTick(advance.firstTick + static_cast<std::uint64_t>(i));
+            if (_state != GameState::Playing)
+                return; // 경기가 끝났다 (목표 킬, 기권). 남은 스텝은 돌리지 않는다
+        }
 
         if (advance.droppedTicks > 0)
         {
@@ -323,7 +351,9 @@ namespace GameServer{
                 _tickClock.CurrentTick());
         }
 
-        // TODO : 상태 동기화 전송 (_tickClock.CurrentTick() 기준 스냅샷. 매 깨우기 또는 N틱마다)
+        // 이번 깨우기에서 진행한 마지막 틱 기준으로 한 번 보낸다 (스텝을 여러 번 돌았어도 스냅샷은 하나)
+        if (advance.steps > 0)
+            BroadcastSnapshot();
 
         _tickStats.OnWake(now, advance.steps);
         if (const auto report = _tickStats.TryCollect(now, _tickClock.CurrentTick(), _tickClock.TotalDroppedTicks()))
@@ -338,14 +368,203 @@ namespace GameServer{
         }
     }
 
-    void Room::SimulateTick([[maybe_unused]] std::uint64_t tick)
+    void Room::SimulateTick(std::uint64_t tick)
     {
-        [[maybe_unused]] const float dt = _tickClock.DeltaSeconds();
+        const float dt = _tickClock.DeltaSeconds(); // 항상 같다 -> 결과가 깨어나는 시각과 무관
 
-        // TODO : 고정 스텝마다 할 일 (dt는 항상 같다 -> 결과가 깨어나는 시각과 무관)
-        //   - tick에 해당하는 클라이언트 입력 적용 및 검증 (이동 거리 <= speed * dt)
-        //   - 물리/충돌, 전투/피격 판정, 부활 대기 감소
-        //   - 랙 보상용 위치 기록 (tick별)
+        // 1) 부활 시간이 된 플레이어 부활
+        ProcessRespawns(tick);
+
+        // 2) 이동: 마지막으로 받은 이동 입력을 고정 dt로 적용 (서버가 위치를 계산)
+        for (auto& [playerId, player] : _players)
+        {
+            if (player->IsAlive())
+                ApplyMovement(*player, dt);
+        }
+
+        // 3) 이 틱의 위치 기록 (랙 보상 되감기용)
+        for (auto& [playerId, player] : _players)
+            player->RecordPosition(tick);
+
+        // 4) 공격 판정. 판정 중 경기가 끝날 수 있다 (목표 킬)
+        auto attacks = std::move(_pendingAttacks);
+        _pendingAttacks.clear();
+        for (const auto& [userId, input] : attacks)
+        {
+            if (_state != GameState::Playing)
+                break;
+            const auto it = _players.find(userId);
+            if (it != _players.end())
+                ProcessAttack(*it->second, input, tick);
+        }
+
+        // TODO : 입력을 tick 단위로 버퍼링(client_tick 기준 적용), 충돌/지형
+    }
+
+    // ---------------------------------------------------------------------
+    // 이동 / 전투
+    // ---------------------------------------------------------------------
+
+    void Room::ProcessRespawns(std::uint64_t tick)
+    {
+        for (auto& [playerId, player] : _players)
+        {
+            if (player->IsAlive() || tick < player->RespawnTick())
+                continue;
+
+            // 같은 팀끼리 겹치지 않게 id로 자리를 고른다 (임시)
+            Spawn(*player, static_cast<int>(playerId % static_cast<std::uint64_t>(_rule.Config().teamSize)));
+            player->Revive();
+
+            protocol::NtfPlayerRespawn ntf;
+            ntf.set_server_tick(static_cast<std::uint32_t>(tick));
+            ntf.set_player_id(playerId);
+            ::ToProto(player->GetTransform(), *ntf.mutable_transform());
+            ntf.set_hp(player->GetStat().hp);
+            Broadcast(protocol::PacketSerializer::Serialize(protocol::NTF_PLAYER_RESPAWN, ntf));
+        }
+    }
+
+    void Room::ApplyMovement(Player& player, float dt)
+    {
+        const MoveInput& input = player.GetMoveInput();
+
+        // 방향벡터 변환
+        float forward = input.forward;
+        float right = input.right;
+        const float length = std::sqrt(forward * forward + right * right);
+        if (length > 1.0f)
+        {
+            forward /= length;
+            right /= length;
+        }
+
+        // 바라보는 방향으로 회전 -> 월드 이동 벡터.
+        //    yaw 0 = 오른쪽, 반시계 증가 (FindHitTarget과 같은 규약). 앞 = (cos, sin), 오른쪽 = (sin, -cos)
+        const float yaw = NormalizeYaw(input.yaw);
+        const float radians = yaw * std::numbers::pi_v<float> / 180.0f;
+        const float cosYaw = std::cos(radians);
+        const float sinYaw = std::sin(radians);
+        const float moveX = forward * cosYaw + right * sinYaw;
+        const float moveY = forward * sinYaw - right * cosYaw;
+
+        const float distance = player.GetStat().speed * dt; // 한 틱에 움직일 수 있는 최대 거리
+        Transform& transform = player.MutableTransform();
+        transform.position.x = std::clamp(transform.position.x + moveX * distance, -ARENA_HALF_WIDTH, ARENA_HALF_WIDTH);
+        transform.position.y = std::clamp(transform.position.y + moveY * distance, -ARENA_HALF_HEIGHT, ARENA_HALF_HEIGHT);
+        transform.yaw = yaw;
+    }
+
+    void Room::ProcessAttack(Player& attacker, const AttackInput& input, std::uint64_t tick)
+    {
+        if (!attacker.CanAttack(tick))
+            return; // 죽었거나 연사 간격 전
+        attacker.SetNextAttackTick(tick + FIRE_INTERVAL_TICKS);
+
+        // 랙 보상: 쏜 사람이 보던 틱으로 적 위치를 되감는다.
+        // 클라가 보낸 틱은 믿지 않고 [tick - MAX_REWIND_TICKS, tick] 범위로 자른다 (과거로 되감아 쏘기 방지)
+        const std::uint64_t oldest = tick > MAX_REWIND_TICKS ? tick - MAX_REWIND_TICKS : 0;
+        const std::uint64_t rewindTick = std::clamp(static_cast<std::uint64_t>(input.viewTick), oldest, tick);
+
+        const float yaw = NormalizeYaw(input.yaw);
+        Player* target = FindHitTarget(attacker, yaw, rewindTick);
+
+        protocol::NtfPlayerAttack ntf;
+        ntf.set_server_tick(static_cast<std::uint32_t>(tick));
+        ntf.set_attacker_id(attacker.GetId());
+        ntf.set_yaw(yaw);
+
+        std::optional<GameResult> finished;
+        if (target != nullptr)
+        {
+            Stat& stat = target->MutableStat();
+            stat.hp = (std::max)(0, stat.hp - WEAPON_DAMAGE);
+            const bool killed = stat.hp == 0;
+
+            ntf.set_hit_player_id(target->GetId());
+            ntf.set_damage(WEAPON_DAMAGE);
+            ntf.set_target_hp(stat.hp);
+            ntf.set_killed(killed);
+
+            if (killed)
+            {
+                const auto respawnTicks =
+                    static_cast<std::uint64_t>(_rule.Config().respawnDelay.count()) * static_cast<std::uint64_t>(TICK_RATE);
+                target->Die(tick + respawnTicks);
+                target->AddDeath();
+                attacker.AddKill();
+                finished = _rule.OnKill(attacker.GetId(), target->GetId()); // 팀 점수 +1, 목표 킬이면 결과
+
+                SERVER_LOG_DEBUGF(_log, "Kill. room={}, tick={}, killer={}, victim={}, score Blue {} : Red {}", _roomId,
+                    tick, attacker.GetId(), target->GetId(), _rule.Score(Team::Blue), _rule.Score(Team::Red));
+            }
+        }
+        ntf.set_blue_score(_rule.Score(Team::Blue));
+        ntf.set_red_score(_rule.Score(Team::Red));
+        Broadcast(protocol::PacketSerializer::Serialize(protocol::NTF_PLAYER_ATTACK, ntf));
+
+        if (finished)
+            Finish(*finished);
+    }
+
+    Player* Room::FindHitTarget(const Player& attacker, float yaw, std::uint64_t rewindTick)
+    {
+        // 쏘는 위치는 서버의 현재 위치, 맞는 쪽은 되감은 위치 (일반적인 FPS 랙 보상)
+        const Vec2 origin = attacker.GetTransform().position;
+        const float radians = yaw * std::numbers::pi_v<float> / 180.0f;
+        const float dirX = std::cos(radians);
+        const float dirY = std::sin(radians);
+
+        Player* nearest = nullptr;
+        float nearestDistance = WEAPON_RANGE;
+
+        for (auto& [playerId, candidate] : _players)
+        {
+            if (candidate->GetTeam() == attacker.GetTeam() || !candidate->IsAlive())
+                continue;
+
+            // 되감은 틱의 위치. 기록이 없으면(입장 직후 등) 현재 위치
+            Vec2 position = candidate->GetTransform().position;
+            if (const auto* sample = candidate->PositionAt(rewindTick))
+            {
+                if (!sample->alive)
+                    continue; // 그 시점엔 죽어 있었다
+                position = sample->position;
+            }
+
+            // 광선과 원의 교차: 광선 방향으로의 거리(along)와 광선에서 떨어진 거리(perpendicular)
+            const float toX = position.x - origin.x;
+            const float toY = position.y - origin.y;
+            const float along = toX * dirX + toY * dirY;
+            if (along < 0.0f || along > nearestDistance)
+                continue; // 뒤쪽이거나, 이미 찾은 대상보다 멀다
+            const float perpendicularSq = (toX * toX + toY * toY) - along * along;
+            if (perpendicularSq > HIT_RADIUS * HIT_RADIUS)
+                continue;
+
+            nearest = candidate.get();
+            nearestDistance = along;
+        }
+        return nearest;
+    }
+
+    void Room::BroadcastSnapshot()
+    {
+        protocol::NtfWorldSnapshot ntf;
+        ntf.set_server_tick(static_cast<std::uint32_t>(_tickClock.CurrentTick()));
+        for (const auto& [playerId, player] : _players)
+            FillPlayerState(*player, *ntf.add_players());
+
+        Broadcast(protocol::PacketSerializer::Serialize(protocol::NTF_WORLD_SNAPSHOT, ntf));
+    }
+
+    void Room::FillPlayerState(const Player& player, protocol::PlayerState& out) const
+    {
+        out.set_player_id(player.GetId());
+        ::ToProto(player.GetTransform(), *out.mutable_transform());
+        out.set_hp(player.GetStat().hp);
+        out.set_alive(player.IsAlive());
+        out.set_last_input_seq(player.LastMoveSeq());
     }
 
     // ---------------------------------------------------------------------
@@ -454,18 +673,21 @@ namespace GameServer{
         ntf.set_red_score(_result->redScore);
         ntf.set_play_time_ms(ToMs32(std::chrono::steady_clock::now() - _gameStartedAt));
 
-        // TODO : kills / deaths는 GameRule에 개인 기록이 생기면 채운다
         for (const auto& [playerId, player] : _players)
         {
             auto* result = ntf.add_results();
             result->set_player_id(playerId);
             result->set_team(ToProto(player->GetTeam()));
+            result->set_kills(player->Kills());
+            result->set_deaths(player->Deaths());
         }
         for (const auto& left : _leftPlayers)
         {
             auto* result = ntf.add_results();
             result->set_player_id(left.playerId);
             result->set_team(ToProto(left.team));
+            result->set_kills(left.kills);
+            result->set_deaths(left.deaths);
             result->set_left_early(true);
         }
 

@@ -52,6 +52,16 @@ PacketHandlerRef CreatePacketHandler(ILoggerRef logger)
         return true;
     });
 
+    handler->Register<protocol::ReqPlayerMove>(protocol::REQ_PLAYER_MOVE, [](const SessionRef& session, const protocol::ReqPlayerMove& move) {
+        std::static_pointer_cast<GameServer::GameSession>(session)->HandleReqPlayerMove(move);
+        return true;
+    });
+
+    handler->Register<protocol::ReqPlayerAttack>(protocol::REQ_PLAYER_ATTACK, [](const SessionRef& session, const protocol::ReqPlayerAttack& attack) {
+        std::static_pointer_cast<GameServer::GameSession>(session)->HandleReqPlayerAttack(attack);
+        return true;
+    });
+
     handler->Register<protocol::ReqEnterRoom>(protocol::REQ_ENTER_ROOM, [](const SessionRef& session, const protocol::ReqEnterRoom& enterRoom) {
         // 이 핸들러는 GameSession에만 등록된다.
         std::static_pointer_cast<GameServer::GameSession>(session)->HandleReqEnterRoom(enterRoom);

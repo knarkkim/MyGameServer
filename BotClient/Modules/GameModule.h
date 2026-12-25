@@ -8,7 +8,7 @@
 namespace Bot
 {
 // 게임 한 판의 시작과 종료. 종료 결과를 받으면 BotFlow::OnGameEnded.
-// 게임 중 행동(이동, 공격 ...)은 별도 모듈로 추가하고, BotFlow에서 게임 시작/종료에 맞춰 켜고 끈다.
+// 게임 중 행동(이동, 공격)은 CombatModule. BotFlow가 게임 시작/종료에 맞춰 켜고 끈다.
 class GameModule : public BotModule
 {
 public:

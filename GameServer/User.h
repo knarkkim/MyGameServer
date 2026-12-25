@@ -2,6 +2,7 @@
 
 #include "Types.h"
 
+#include <atomic>
 #include <cstdint>
 #include <memory>
 
@@ -10,9 +11,11 @@
 // Session은 풀에서 재사용되므로 User는 "로그인한 연결"을 기억한다:
 //   - Session은 weak_ptr로만 잡는다 (Room -> Player -> User -> Session 으로 Session을 붙잡지 않도록)
 //   - 보낼 때는 TrySend(connectionId)로, 이미 끊기고 재사용된 연결이면 보내지 않는다
-// 생성 이후 값이 바뀌지 않으므로(모두 const) 어느 스레드에서 읽어도 된다.
+// id/계정/연결은 생성 이후 바뀌지 않는다(const). 현재 방 캐시만 바뀌며 atomic으로 보호한다.
 namespace GameServer
 {
+    class Room;
+
     class User
     {
     public:
@@ -29,6 +32,12 @@ namespace GameServer
         // 이 사용자의 연결로 전송. 연결이 끊겼거나 다른 연결로 재사용됐으면 false
         bool Send(ServerCore::SendBufferRef buffer) const;
 
+        // 현재 들어가 있는 방 (인게임 패킷 라우팅용 캐시).
+        // Room이 입장/퇴장 시 Room Job에서 쓰고, 패킷 핸들러가 IOCP 스레드에서 읽는다 -> atomic.
+        // 읽은 값은 그 순간의 사본이므로, Room은 받은 요청의 userId가 정말 방에 있는지 다시 확인한다.
+        void SetRoom(std::weak_ptr<Room> room) { _room.store(std::move(room)); }
+        std::weak_ptr<Room> GetRoom() const { return _room.load(); }
+
     private:
         static std::uint64_t GenerateId();
 
@@ -36,6 +45,8 @@ namespace GameServer
         const std::weak_ptr<ServerCore::Session> _session;
         const std::uint64_t _connectionId;
         const std::uint64_t _accountId;
+
+        std::atomic<std::weak_ptr<Room>> _room;
     };
 
     using UserRef = std::shared_ptr<User>;

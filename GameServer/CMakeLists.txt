@@ -4,6 +4,7 @@ add_executable(GameServer
     LoginManager.cpp LoginManager.h
     User.cpp User.h
     Player.cpp Player.h
+    PlayerInput.h
     GameRule.cpp GameRule.h
     ProtoEnumConvert.h
     GameState.h

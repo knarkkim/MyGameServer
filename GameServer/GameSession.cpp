@@ -109,6 +109,32 @@ namespace GameServer {
         _roomManager->DoAsync(&RoomManager::RequestEnter, _user, packet.room_id());
     }
 
+    void GameSession::HandleReqPlayerMove(const protocol::ReqPlayerMove& packet)
+    {
+        // 인게임 패킷은 매 틱 단위로 많이 오므로 RoomManager를 거치지 않고 User의 방 캐시로 바로 보낸다.
+        // 방 밖이거나 로그인 전이면 조용히 무시 (연결을 끊을 정도의 오류는 아니다)
+        if (_user == nullptr)
+            return;
+        auto room = _user->GetRoom().lock();
+        if (room == nullptr)
+            return;
+
+        const MoveInput input{packet.input_seq(), packet.client_tick(), packet.move_forward(), packet.move_right(), packet.yaw()};
+        room->DoAsync(&Room::OnMoveInput, _user->GetId(), input);
+    }
+
+    void GameSession::HandleReqPlayerAttack(const protocol::ReqPlayerAttack& packet)
+    {
+        if (_user == nullptr)
+            return;
+        auto room = _user->GetRoom().lock();
+        if (room == nullptr)
+            return;
+
+        const AttackInput input{packet.input_seq(), packet.client_tick(), packet.view_tick(), packet.yaw()};
+        room->DoAsync(&Room::OnAttackInput, _user->GetId(), input);
+    }
+
     void GameSession::OnRecv(const char* data, int len)
     {
         if (!_handler->Dispatch(GetSessionRef(), data, len))

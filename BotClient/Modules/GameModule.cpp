@@ -43,6 +43,7 @@ void GameModule::OnNtfGameStart(const protocol::NtfGameStart& packet)
         Bot().GetId(), _game.gameId, packet.players_size(), packet.match_time_ms(), packet.target_kills());
 
     Bot().ChangeState(BotState::Playing, Bot().Config().timeouts.play);
+    Bot().Flow().OnGameStarted(packet);
 }
 
 void GameModule::OnNtfGameEnd(const protocol::NtfGameEnd& packet)

@@ -1,6 +1,7 @@
 #include "BotModules.h"
 
 #include "BotPacketRouter.h"
+#include "Modules/CombatModule.h"
 #include "Modules/GameModule.h"
 #include "Modules/LoginModule.h"
 #include "Modules/PingModule.h"
@@ -29,6 +30,7 @@ const std::vector<BotModuleType>& AllBotModules()
         ModuleType<LoginModule>(),
         ModuleType<RoomModule>(),
         ModuleType<GameModule>(),
+        ModuleType<CombatModule>(),
     };
     return modules;
 }

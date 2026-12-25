@@ -17,6 +17,7 @@ add_executable(BotClient
     Modules/LoginModule.cpp Modules/LoginModule.h
     Modules/RoomModule.cpp Modules/RoomModule.h
     Modules/GameModule.cpp Modules/GameModule.h
+    Modules/CombatModule.cpp Modules/CombatModule.h
 )
 target_include_directories(BotClient PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(BotClient PRIVATE NetRuntime Logging GameShared)

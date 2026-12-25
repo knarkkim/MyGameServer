@@ -65,6 +65,7 @@ public:
     const ServerCore::ILoggerRef& Log() const { return _log; }
     GameConnection& Connection() { return _connection; }
     BotFlow& Flow() { return _flow; }
+    Common::GlobalTimer& Timer() { return *_env.timer; } // 모듈의 주기 행동용. 콜백에서는 Job만 넣는다
 
     template <typename TModule>
     TModule& Get();

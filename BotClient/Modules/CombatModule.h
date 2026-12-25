@@ -1,0 +1,85 @@
+#pragma once
+
+#include "BotModule.h"
+#include "GlobalTimer.h"
+#include "JobQueue.h"
+#include "game_protocol.pb.h"
+
+#include <cstdint>
+#include <random>
+#include <unordered_map>
+#include <vector>
+
+namespace Bot
+{
+// 게임 중 행동: 가장 가까운 적을 향해 움직이며 사거리 안이면 쏜다.
+// BotFlow가 게임 시작 때 Start, 종료 때 Stop을 부른다. 연결이 끊겨도 멈춘다.
+//
+// - 판단은 THINK_INTERVAL마다 (GlobalTimer 반복 -> 봇 Job). 타이머 스레드에서는 Job만 넣는다.
+// - 월드 상태는 서버의 NtfWorldSnapshot만 믿는다 (봇은 예측 이동을 하지 않는다).
+class CombatModule : public BotModule
+{
+public:
+    using BotModule::BotModule;
+
+    static void RegisterPackets(BotPacketRouter& router);
+
+    void OnDisconnected() override;
+
+    void Start(const protocol::NtfGameStart& packet);
+    void Stop();
+
+    void OnNtfWorldSnapshot(const protocol::NtfWorldSnapshot& packet);
+    void OnNtfPlayerAttack(const protocol::NtfPlayerAttack& packet);
+    void OnNtfPlayerRespawn(const protocol::NtfPlayerRespawn& packet);
+
+private:
+    using Clock = Common::JobQueue::Clock;
+
+    struct Unit
+    {
+        std::uint64_t playerId = 0;
+        float x = 0.0f;
+        float y = 0.0f;
+        bool alive = true;
+    };
+
+    // 이번 게임 동안의 상태. Start에서 새로 채우고 Stop / 끊김에서 지운다
+    struct CombatState
+    {
+        bool active = false;
+        std::uint64_t myId = 0;
+        protocol::Team myTeam = protocol::TEAM_NONE;
+        std::unordered_map<std::uint64_t, protocol::Team> teams; // NtfGameStart의 참가자 팀
+
+        std::uint32_t snapshotTick = 0; // 마지막으로 받은 스냅샷 틱 (view_tick으로 보낸다)
+        bool hasSnapshot = false;
+        Unit me;
+        std::vector<Unit> enemies;
+
+        std::uint32_t nextInputSeq = 1;
+        Clock::time_point nextAttackAt{};
+        Clock::time_point nextStrafeChangeAt{};
+        float strafe = 1.0f;     // 옆걸음 방향 (+1 오른쪽 / -1 왼쪽)
+        float wanderYaw = 0.0f;  // 적이 안 보일 때 걷는 방향
+
+        // 로그용
+        int movesSent = 0;
+        int attacksSent = 0;
+        int hits = 0;
+        int kills = 0;
+        int deaths = 0;
+    };
+
+    void Think(std::uint64_t serial);
+    const Unit* FindNearestEnemy() const;
+    void SendMove(float forward, float right, float yaw);
+    void SendAttack(float yaw);
+    void CancelThinkTimer();
+
+    CombatState _combat;
+    std::uint64_t _serial = 0; // Start마다 증가. 지난 게임의 타이머 Job을 걸러낸다
+    Common::GlobalTimer::TimerId _thinkTimerId = Common::GlobalTimer::INVALID_TIMER_ID;
+    std::mt19937 _random{std::random_device{}()};
+};
+} // namespace Bot

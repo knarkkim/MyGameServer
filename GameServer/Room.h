@@ -5,6 +5,7 @@
 #include "GameState.h"
 #include "JobQueue.h"
 #include "Player.h"
+#include "PlayerInput.h"
 #include "TickStats.h"
 #include "Types.h"
 #include "User.h"
@@ -25,6 +26,7 @@ class GlobalTimer;
 namespace protocol
 {
 class PlayerSummary;
+class PlayerState;
 }
 
 namespace GameServer
@@ -52,6 +54,16 @@ namespace GameServer {
         // 한 번 깨어났을 때 따라잡는 최대 스텝 수 (약 166ms). 넘는 만큼은 버린다 (spiral of death 방지)
         static constexpr int MAX_CATCH_UP_STEPS = 5;
 
+        // 이동/전투 임시 규칙. TODO : 데이터 테이블 / 설정으로 이동
+        static constexpr float ARENA_HALF_WIDTH = 30.0f;  // 맵: x [-30, 30]
+        static constexpr float ARENA_HALF_HEIGHT = 20.0f; //     y [-20, 20]
+        static constexpr int WEAPON_DAMAGE = 25;
+        static constexpr std::uint64_t FIRE_INTERVAL_TICKS = TICK_RATE / 5; // 0.2초
+        static constexpr float WEAPON_RANGE = 50.0f;
+        static constexpr float HIT_RADIUS = 0.5f;                           // 플레이어 판정 원 반지름
+        static constexpr std::uint64_t MAX_REWIND_TICKS = TICK_RATE / 5;    // 랙 보상 한도 0.2초
+        static constexpr std::size_t MAX_PENDING_ATTACKS = 64;              // 틱 사이에 쌓이는 공격 요청 상한
+
         // RoomManager가 만든다. 입장 결과와 상태 변화를 manager에게 보고한다
         Room(std::uint64_t roomId, std::weak_ptr<RoomManager> manager, std::weak_ptr<Common::GlobalJobQueue> global,
             Common::GlobalTimer& timer, GameRuleConfig ruleConfig, ServerCore::ILoggerRef logger);
@@ -64,8 +76,11 @@ namespace GameServer {
         // userId = User::GetId() = Player::GetId()
         void Leave(std::uint64_t userId);
         void Broadcast(ServerCore::SendBufferRef buffer);
-        // 처치 발생 (전투 구현 시 호출). Playing 중일 때만 반영
-        void OnKill(std::uint64_t killerId, std::uint64_t victimId);
+        // ---- 인게임 입력 (GameSession 핸들러가 DoAsync로 넣는다. Playing 중일 때만 반영) ----
+        // 이동: 바로 위치를 바꾸지 않고 Player에 저장 -> 다음 SimulateTick부터 매 틱 적용
+        void OnMoveInput(std::uint64_t userId, MoveInput input);
+        // 공격: 모아 두었다가 다음 SimulateTick에서 판정
+        void OnAttackInput(std::uint64_t userId, AttackInput input);
     
     private:
         // ---- 상태 머신 (Job 안에서만) ----
@@ -88,6 +103,15 @@ namespace GameServer {
         // 고정 스텝 한 번. dt는 항상 _tickClock.DeltaSeconds(), tick은 이번에 시뮬레이션하는 틱 번호
         // 게임 진행(이동, 전투)은 여기서 한다
         void SimulateTick(std::uint64_t tick);
+
+        // ---- SimulateTick 단계 (Job 안에서만) ----
+        void ProcessRespawns(std::uint64_t tick);
+        void ApplyMovement(Player& player, float dt);
+        void ProcessAttack(Player& attacker, const AttackInput& input, std::uint64_t tick);
+        // 공격자 현재 위치에서 yaw 방향으로 쏜 히트스캔. 적은 rewindTick 시점 위치로 판정 (랙 보상)
+        Player* FindHitTarget(const Player& attacker, float yaw, std::uint64_t rewindTick);
+        void BroadcastSnapshot();
+        void FillPlayerState(const Player& player, protocol::PlayerState& out) const;
 
         // ---- RoomManager 보고 (Job 안에서만) ----
         void ReportEnterResult(std::uint64_t userId, bool accepted);
@@ -112,6 +136,8 @@ namespace GameServer {
         {
             std::uint64_t playerId = 0;
             Team team = Team::None;
+            int kills = 0;
+            int deaths = 0;
         };
     
         const std::uint64_t _roomId;
@@ -130,6 +156,9 @@ namespace GameServer {
         std::uint64_t _gameId = 0;
         std::chrono::steady_clock::time_point _gameStartedAt{};
         std::vector<LeftPlayer> _leftPlayers;
+
+        // 다음 SimulateTick에서 판정할 공격 요청 (userId, 입력)
+        std::vector<std::pair<std::uint64_t, AttackInput>> _pendingAttacks;
 
         // 게임 틱
         std::uint64_t _tickTimerId = 0;        // GlobalTimer 반복 예약 id (0 = 멈춤)
