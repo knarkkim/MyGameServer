@@ -13,7 +13,7 @@ namespace
 {
 constexpr ushort PORT = 7777;
 constexpr int WORKER_COUNT = 2;
-constexpr auto STAY_CONNECTED = std::chrono::seconds(3);
+constexpr auto STAY_CONNECTED = std::chrono::seconds(5); // 카운트다운(3초) 뒤 게임 시작까지 받도록 여유
 constexpr auto STOP_TIMEOUT = std::chrono::seconds(2);
 } // namespace
 

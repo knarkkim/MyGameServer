@@ -3,27 +3,60 @@
 #include "CoreMacro.h"
 #include "GlobalJobQueue.h"
 #include "GlobalTimer.h"
+#include "PacketSerializer.h"
+#include "ProtoConvert.h"
+#include "ProtoEnumConvert.h"
+#include "ReturnCode.h"
+#include "TimeUtil.h"
+
+#include <atomic>
 
 using namespace ServerCore;
 
 namespace GameServer{
+    namespace
+    {
+        // 임시 스폰 규칙. TODO : 맵 데이터(팀별 스폰 포인트)로 이동
+        //   Blue는 x = -20 에서 +x 방향(yaw 0), Red는 x = +20 에서 -x 방향(yaw 180)
+        //   같은 팀은 y축으로 2m 간격, 가운데 정렬
+        constexpr float SPAWN_DISTANCE_X = 20.0f;
+        constexpr float SPAWN_SPACING_Y = 2.0f;
+
+        // 초기 능력치. TODO : 데이터 테이블에서 읽기
+        constexpr Stat INITIAL_STAT{.hp = 100, .maxHp = 100, .speed = 5.0f};
+
+        std::uint64_t GenerateGameId()
+        {
+            // 임시 id. TODO : 결과 저장소(DB)가 생기면 그쪽 키와 맞춘다
+            static std::atomic<std::uint64_t> nextId{1};
+            return nextId.fetch_add(1);
+        }
+    }
+
     Room::Room(std::weak_ptr<Common::GlobalJobQueue> global, Common::GlobalTimer& timer, GameRuleConfig ruleConfig,
         ILoggerRef logger)
         : JobQueue(std::move(global)), _log(std::move(logger)), _timer(timer), _rule(ruleConfig)
     {
     }
 
-    void Room::Enter(PlayerRef player)
+    void Room::Enter(UserRef user)
     {
-        if (player == nullptr)
+        if (user == nullptr)
             return;
 
-        const auto playerId = player->GetId();
+        const auto playerId = user->GetId();
+
+        if (_players.contains(playerId))
+        {
+            SendEnterResult(*user, ReturnCode::ALREADY_IN_ROOM);
+            return;
+        }
 
         // 게임이 시작된 뒤에는 중간 입장 불가.
         if (_state == GameState::Playing || _state == GameState::Finished)
         {
             SERVER_LOG_INFOF(_log, "Room enter rejected. player={}, state={}", playerId, ToString(_state));
+            SendEnterResult(*user, ReturnCode::GAME_IN_PROGRESS);
             return;
         }
 
@@ -32,12 +65,24 @@ namespace GameServer{
         {
             SERVER_LOG_INFOF(_log, "Room enter rejected. player={}, reason=full ({}/{})", playerId,
                 _rule.PlayerCount(), _rule.Config().MaxPlayers());
+            SendEnterResult(*user, ReturnCode::ROOM_FULL);
             return;
         }
 
-        _players[playerId] = std::move(player);
+        // 방 안의 캐릭터 생성 + 팀 스폰 지점에 배치
+        auto player = std::make_shared<Player>(user, team);
+        Spawn(*player, _rule.TeamPlayerCount(team) - 1);
+        _players[playerId] = player;
         SERVER_LOG_INFOF(_log, "Room enter. player={}, team={}, players={} (Blue {} : Red {})", playerId,
             ToString(team), _players.size(), _rule.TeamPlayerCount(Team::Blue), _rule.TeamPlayerCount(Team::Red));
+
+        // 1) 들어온 본인에게: 결과 + 내 팀 + 현재 방 상태와 인원 목록
+        SendEnterResult(*user, ReturnCode::OK);
+
+        // 2) 먼저 있던 사람들에게: 새 플레이어 알림
+        protocol::NtfPlayerEnterRoom ntf;
+        FillPlayerSummary(*player, *ntf.mutable_player());
+        BroadcastExcept(protocol::PacketSerializer::Serialize(protocol::NTF_PLAYER_ENTER, ntf), playerId);
 
         if (_state == GameState::Ready && _rule.CanStart())
             ChangeState(GameState::Countdown);
@@ -53,6 +98,13 @@ namespace GameServer{
         _rule.RemovePlayer(playerId);
         SERVER_LOG_INFOF(_log, "Room leave. player={}, team={}, players={}", playerId, ToString(team), _players.size());
 
+        if (_state == GameState::Playing)
+            _leftPlayers.push_back(LeftPlayer{playerId, team});
+
+        protocol::NtfPlayerLeaveRoom ntf;
+        ntf.set_player_id(playerId);
+        Broadcast(protocol::PacketSerializer::Serialize(protocol::NTF_PLAYER_LEAVE, ntf));
+
         if (_state == GameState::Countdown && !_rule.CanStart())
         {
             ChangeState(GameState::Ready);
@@ -66,8 +118,24 @@ namespace GameServer{
 
     void Room::Broadcast(SendBufferRef buffer)
     {
+        if (buffer == nullptr)
+            return;
+
+        // 같은 SendBuffer를 모두에게 보낸다 (직렬화는 한 번만)
         for (auto& [playerId, player] : _players)
             player->Send(buffer);
+    }
+
+    void Room::BroadcastExcept(SendBufferRef buffer, std::uint64_t excludePlayerId)
+    {
+        if (buffer == nullptr)
+            return;
+
+        for (auto& [playerId, player] : _players)
+        {
+            if (playerId != excludePlayerId)
+                player->Send(buffer);
+        }
     }
 
     void Room::OnKill(std::uint64_t killerId, std::uint64_t victimId)
@@ -110,29 +178,32 @@ namespace GameServer{
         switch (state)
         {
         case GameState::Ready:
+            // Ready로 들어오는 경우는 카운트다운 취소(인원 부족)뿐이다
+            BroadcastCountdown(false);
             break;
         case GameState::Countdown:
+            BroadcastCountdown(true);
             ScheduleStateTimeout(_rule.Config().countdownTime);
             break;
         case GameState::Playing:
-            // TODO : S_GameStart 브로드캐스트
+            _gameId = GenerateGameId();
+            _gameStartedAt = std::chrono::steady_clock::now();
+            _leftPlayers.clear();
             _rule.ResetScore();
+            SpawnAll();
+            BroadcastGameStart();
             ScheduleStateTimeout(_rule.Config().matchTime);
             break;
         case GameState::Finished:
-            // TODO : S_GameEnd 브로드캐스트, GameResult 기록
             if (!_result)
             {
-                SERVER_LOG_ERRORF(_log, "Game result. winner={}, reason={}, score Blue {} : Red {}",
-                    _result->winner == Team::None ? "Draw" : ToString(_result->winner), ToString(_result->reason),
-                    _result->blueScore, _result->redScore);
+                SERVER_LOG_ERRORF(_log, "Game finished without result. game_id={}", _gameId);
+                break;
             }
-            else
-            {
-                SERVER_LOG_INFOF(_log, "Game result. winner={}, reason={}, score Blue {} : Red {}",
-                    _result->winner == Team::None ? "Draw" : ToString(_result->winner), ToString(_result->reason),
-                    _result->blueScore, _result->redScore);
-            }
+            SERVER_LOG_INFOF(_log, "Game result. game_id={}, winner={}, reason={}, score Blue {} : Red {}", _gameId,
+                _result->winner == Team::None ? "Draw" : ToString(_result->winner), ToString(_result->reason),
+                _result->blueScore, _result->redScore);
+            BroadcastGameEnd(); // TODO : GameResult 기록
             break;
         }
     }
@@ -167,5 +238,112 @@ namespace GameServer{
             break;
         }
     }
-}
 
+    // ---------------------------------------------------------------------
+    // 스폰
+    // ---------------------------------------------------------------------
+
+    void Room::Spawn(Player& player, int slot)
+    {
+        const bool isBlue = player.GetTeam() == Team::Blue;
+        const float centerOffset = (static_cast<float>(_rule.Config().teamSize) - 1.0f) / 2.0f;
+
+        player.MutableTransform() = Transform{
+            .position = {isBlue ? -SPAWN_DISTANCE_X : SPAWN_DISTANCE_X,
+                (static_cast<float>(slot) - centerOffset) * SPAWN_SPACING_Y},
+            .yaw = isBlue ? 0.0f : 180.0f,
+        };
+        player.MutableStat() = INITIAL_STAT;
+    }
+
+    void Room::SpawnAll()
+    {
+        int blueSlot = 0;
+        int redSlot = 0;
+        for (auto& [playerId, player] : _players)
+            Spawn(*player, player->GetTeam() == Team::Blue ? blueSlot++ : redSlot++);
+    }
+
+    // ---------------------------------------------------------------------
+    // 패킷 송신
+    // ---------------------------------------------------------------------
+
+    void Room::FillPlayerSummary(const Player& player, protocol::PlayerSummary& out) const
+    {
+        out.set_player_id(player.GetId());
+        out.set_team(ToProto(player.GetTeam()));
+        ::ToProto(player.GetTransform(), *out.mutable_transform());
+        ::ToProto(player.GetStat(), *out.mutable_stat());
+        out.mutable_stat()->set_player_id(player.GetId());
+    }
+
+    void Room::SendEnterResult(const User& user, std::int32_t returnCode)
+    {
+        protocol::ResEnterRoom res;
+        res.set_return_code(returnCode);
+        res.set_room_id(ROOM_ID);
+        res.set_player_id(user.GetId());
+
+        if (returnCode == ReturnCode::OK)
+        {
+            res.set_team(ToProto(_rule.GetTeam(user.GetId())));
+            res.set_room_state(ToProto(_state));
+            for (const auto& [playerId, member] : _players)
+                FillPlayerSummary(*member, *res.add_players());
+        }
+
+        if (auto buffer = protocol::PacketSerializer::Serialize(protocol::RES_ENTER_ROOM, res))
+            user.Send(buffer);
+    }
+
+    void Room::BroadcastCountdown(bool started)
+    {
+        protocol::NtfCountdown ntf;
+        ntf.set_started(started);
+        ntf.set_server_time_ms(NowUnixMs());
+        ntf.set_duration_ms(started ? ToMs32(_rule.Config().countdownTime) : 0);
+
+        Broadcast(protocol::PacketSerializer::Serialize(protocol::NTF_COUNTDOWN, ntf));
+    }
+
+    void Room::BroadcastGameStart()
+    {
+        protocol::NtfGameStart ntf;
+        ntf.set_game_id(_gameId);
+        ntf.set_server_time_ms(NowUnixMs());
+        ntf.set_match_time_ms(ToMs32(_rule.Config().matchTime));
+        ntf.set_target_kills(_rule.Config().targetKills);
+        for (const auto& [playerId, player] : _players)
+            FillPlayerSummary(*player, *ntf.add_players());
+
+        Broadcast(protocol::PacketSerializer::Serialize(protocol::NTF_GAME_START, ntf));
+    }
+
+    void Room::BroadcastGameEnd()
+    {
+        protocol::NtfGameEnd ntf;
+        ntf.set_game_id(_gameId);
+        ntf.set_win_team(ToProto(_result->winner));
+        ntf.set_reason(ToProto(_result->reason));
+        ntf.set_blue_score(_result->blueScore);
+        ntf.set_red_score(_result->redScore);
+        ntf.set_play_time_ms(ToMs32(std::chrono::steady_clock::now() - _gameStartedAt));
+
+        // TODO : kills / deaths는 GameRule에 개인 기록이 생기면 채운다
+        for (const auto& [playerId, player] : _players)
+        {
+            auto* result = ntf.add_results();
+            result->set_player_id(playerId);
+            result->set_team(ToProto(player->GetTeam()));
+        }
+        for (const auto& left : _leftPlayers)
+        {
+            auto* result = ntf.add_results();
+            result->set_player_id(left.playerId);
+            result->set_team(ToProto(left.team));
+            result->set_left_early(true);
+        }
+
+        Broadcast(protocol::PacketSerializer::Serialize(protocol::NTF_GAME_END, ntf));
+    }
+}

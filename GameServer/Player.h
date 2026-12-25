@@ -1,52 +1,51 @@
 #pragma once
 
+#include "GameRule.h"
 #include "GameTypes.h"
 #include "Types.h"
+#include "User.h"
 
-#include <atomic>
 #include <cstdint>
 #include <memory>
 
-// 게임 안의 플레이어. 연결(Session) 하나당 접속할 때 하나씩 만들어진다.
+// 게임 안의 플레이어(캐릭터). Room이 입장 시 만들고 퇴장할 때 버린다.
 //
-// Session은 풀에서 재사용되므로 Player는 "만들어질 때의 연결"을 기억한다:
-//   - Session은 weak_ptr로만 잡는다 (Room -> Player -> Session 으로 Session을 붙잡지 않도록)
-//   - 보낼 때는 TrySend(connectionId)로, 이미 끊기고 재사용된 연결이면 보내지 않는다
+//   Session(연결) -> User(로그인) -> Player(방 안의 캐릭터, Room 소유)
 //
-// 상태(위치/방향 Transform, 능력치 Stat)는 그 Player가 속한 Room의 Job 안에서만 읽고 쓴다 -> lock 없음.
+// 위치/능력치/팀/전적처럼 "이번 방, 이번 판"의 상태를 갖는다.
+// 모든 상태는 이 Player가 속한 Room의 Job 안에서만 읽고 쓴다 -> lock 없음.
+namespace GameServer
+{
+    class Player
+    {
+    public:
+        Player(UserRef user, Team team);
 
-namespace GameServer {
-        class Player
-        {
-        public:
-            Player(const ServerCore::SessionRef& session, std::uint64_t connectionId);
-        
-            Player(const Player&) = delete;
-            Player& operator=(const Player&) = delete;
-        
-            std::uint64_t GetId() const { return _id; }
-        
-            // 이 플레이어의 연결로 전송. 연결이 끊겼거나 다른 연결로 재사용됐으면 false
-            bool Send(ServerCore::SendBufferRef buffer) const;
-        
-            // ---- Room Job 안에서만 호출 ----
-            const Transform& GetTransform() const { return _transform; }
-            Transform& MutableTransform() { return _transform; }
-        
-            const Stat& GetStat() const { return _stat; }
-            Stat& MutableStat() { return _stat; }
-        
-        private:
-            static std::uint64_t GenerateId();
-        
-            const std::uint64_t _id;
-            const std::weak_ptr<ServerCore::Session> _session;
-            const std::uint64_t _connectionId;
-        
-            // 게임 로직용 자체 타입. 패킷으로 보낼 때는 ProtoConvert.h의 ToProto로 변환
-            Transform _transform;
-            Stat _stat;
-        };
-        
-        using PlayerRef = std::shared_ptr<Player>;
+        Player(const Player&) = delete;
+        Player& operator=(const Player&) = delete;
+
+        // 방 안에서의 식별자 = User id (로그인마다 고유)
+        std::uint64_t GetId() const { return _user->GetId(); }
+        const UserRef& GetUser() const { return _user; }
+        bool Send(ServerCore::SendBufferRef buffer) const { return _user->Send(std::move(buffer)); }
+
+        Team GetTeam() const { return _team; }
+
+        const Transform& GetTransform() const { return _transform; }
+        Transform& MutableTransform() { return _transform; }
+
+        const Stat& GetStat() const { return _stat; }
+        Stat& MutableStat() { return _stat; }
+
+    private:
+        const UserRef _user;
+        const Team _team;
+
+        // 게임 로직용 자체 타입. 패킷으로 보낼 때는 ProtoConvert.h의 ToProto로 변환
+        // 값은 Room이 스폰할 때 채운다 (Room::Spawn)
+        Transform _transform;
+        Stat _stat;
+    };
+
+    using PlayerRef = std::shared_ptr<Player>;
 }

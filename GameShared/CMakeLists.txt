@@ -7,6 +7,8 @@ set(PACKET_SOURCES
     PacketHandler.cpp    PacketHandler.h
     GameTypes.h
     ProtoConvert.h
+    ReturnCode.h
+    TimeUtil.h
 )
 
 add_library(GameShared STATIC

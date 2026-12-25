@@ -5,33 +5,47 @@
 #include "JobQueue.h"
 #include "Player.h"
 #include "Types.h"
+#include "User.h"
 
 #include <chrono>
 #include <cstdint>
 #include <memory>
 #include <optional>
 #include <unordered_map>
+#include <vector>
 
 namespace Common
 {
 class GlobalTimer;
 }
 
+namespace protocol
+{
+class PlayerSummary;
+}
+
 // 플레이어들이 모이는 공간이자 게임 한 판. JobQueue를 상속하므로 아래 멤버 함수는 DoAsync로 넣어서
 // Job 워커에서 "한 번에 하나씩" 실행된다 -> _players, _state에 lock이 필요 없다.
 //
-//   room->DoAsync(&Room::Enter, player);
+//   room->DoAsync(&Room::Enter, user);
+//
+// 입장한 User마다 Room이 Player(방 안의 캐릭터)를 만들고, 팀 배정과 스폰(위치/능력치)을 정한다.
 //
 // 멤버 함수를 다른 스레드에서 직접 호출하면 안 된다.
 namespace GameServer {
     class Room : public Common::JobQueue
     {
     public:
+        // 지금은 방이 하나뿐이다. TODO : RoomManager가 생기면 방마다 id 부여
+        static constexpr std::uint64_t ROOM_ID = 1;
+
         Room(std::weak_ptr<Common::GlobalJobQueue> global, Common::GlobalTimer& timer, GameRuleConfig ruleConfig,
             ServerCore::ILoggerRef logger);
     
-        void Enter(PlayerRef player);
-        void Leave(std::uint64_t playerId);
+        // 입장 요청 처리. 결과(ResEnterRoom)는 이 안에서 요청한 사용자에게 보낸다
+        void Enter(UserRef user);
+        // userId = User::GetId() = Player::GetId()
+        void Leave(std::uint64_t userId);
         void Broadcast(ServerCore::SendBufferRef buffer);
         // 처치 발생 (전투 구현 시 호출). Playing 중일 때만 반영
         void OnKill(std::uint64_t killerId, std::uint64_t victimId);
@@ -47,16 +61,42 @@ namespace GameServer {
 
         // 결과를 확정하고 Finished로 전이
         void Finish(const GameResult& result);
+
+        // ---- 스폰 (Job 안에서만) ----
+        // 팀 스폰 지점의 slot번째 자리에 세우고 능력치를 초기값으로 채운다
+        void Spawn(Player& player, int slot);
+        // 게임 시작 직전 전원을 팀별로 다시 배치 (대기 중 입장/퇴장으로 비어 있는 자리 정리)
+        void SpawnAll();
+
+        // ---- 패킷 송신 (Job 안에서만) ----
+        void SendEnterResult(const User& user, std::int32_t returnCode);
+        void BroadcastExcept(ServerCore::SendBufferRef buffer, std::uint64_t excludePlayerId);
+        void BroadcastCountdown(bool started);
+        void BroadcastGameStart();
+        void BroadcastGameEnd();
+        void FillPlayerSummary(const Player& player, protocol::PlayerSummary& out) const;
+
+        // 경기 중 나간 플레이어 (NtfGameEnd 결과에 left_early로 남긴다)
+        struct LeftPlayer
+        {
+            std::uint64_t playerId = 0;
+            Team team = Team::None;
+        };
     
         ServerCore::ILoggerRef _log;
         Common::GlobalTimer& _timer;
     
-        std::unordered_map<std::uint64_t, PlayerRef> _players; // key: playerId
+        std::unordered_map<std::uint64_t, PlayerRef> _players; // key: userId (= Player::GetId())
         GameRule _rule;                                         // 팀 배정, 점수, 승패 판정
         std::optional<GameResult> _result;                    // Finished가 되면 채워진다
     
         GameState _state = GameState::Ready;
         std::uint64_t _stateSerial = 0; // 상태가 바뀔 때마다 증가
+
+        // 이번 판 정보 (Playing 진입 시 초기화)
+        std::uint64_t _gameId = 0;
+        std::chrono::steady_clock::time_point _gameStartedAt{};
+        std::vector<LeftPlayer> _leftPlayers;
     };
     
     using RoomRef = std::shared_ptr<Room>;

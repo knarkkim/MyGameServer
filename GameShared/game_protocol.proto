@@ -4,63 +4,174 @@ package protocol;
 
 // PacketHeader._id 에 들어가는 값
 enum PacketId {
+  // System (0 ~ 99)
   PACKET_ID_NONE = 0;
   PING = 1;
   PONG = 2;
+  NTF_KICK = 3;
 
-  REQ_ENTER_ROOM = 101;
-  RES_ENTER_ROOM = 102;
+  // GAME 진입등 (100 ~ 199)
+  REQ_LOG_IN        = 101;
+  RES_LOG_IN        = 102;
+  REQ_ENTER_ROOM    = 103;
+  RES_ENTER_ROOM    = 104;
+  NTF_GAME_START    = 105;
+  NTF_COUNTDOWN     = 106;
+  NTF_GAME_END      = 107;
+  NTF_PLAYER_ENTER  = 108;
+  NTF_PLAYER_LEAVE  = 109;
+
+  // InGame 동기화 관련 (200 ~)
+  REQ_PLAYER_MOVE   = 200;
+  REQ_PLAYER_ATTACK = 201;
+
 }
 
-message Ping {
-    uint64 request_id = 1;
+/////////////////////////////////////////////////
+// 공용 enum
+/////////////////////////////////////////////////
+
+enum Team {
+  TEAM_NONE = 0;   // 무승부일 때 승자로도 쓰임
+  TEAM_BLUE = 1;
+  TEAM_RED  = 2;
 }
-message Pong {
-    uint64 request_id = 1;
+
+enum GameState {
+  GAME_STATE_NONE       = 0;
+  GAME_STATE_READY      = 1;
+  GAME_STATE_COUNTDOWN  = 2;
+  GAME_STATE_PLAYING    = 3;
+  GAME_STATE_FINISHED   = 4;
 }
+
+enum GameEndReason {
+  END_REASON_UNDEFINED    = 0;
+  END_REASON_TARGET_KILLS = 1;
+  END_REASON_TIME_UP      = 2;
+  END_REASON_SURRENDER    = 3;
+  END_REASON_INVALIDATED  = 4;   // 무효 경기
+}
+
+/////////////////////////////////////////////////
+// 공용 구조체
+/////////////////////////////////////////////////
 
 message Vec2 {
   int32 x = 1;
   int32 y = 2;
 }
 
-message ReqPlayerMove {
-  // 위치/방향. 2D 탑뷰, 자주 바뀌는 값이라 Stat과 분리한다.
-  //   x, y : 월드 좌표 (1.0 = 1m)
-  //   yaw  : 바라보는 방향, 도 단위 [0, 360). 0 = +x(오른쪽), 반시계 방향으로 증가
-  message MoveInfo {
-    float x = 1;
-    float y = 2;
-    float yaw = 3;
-  }
-  
-  int64 account_id = 1;
-  MoveInfo move_info = 2;
+message PlayerSummary {
+  uint64 player_id      = 1;
+  Team team             = 2;
+  Transform transform   = 3;
+  StatInfo stat         = 4;
 }
 
-message ReqPlayerStatUpdate {
+message PlayerResult {
+  uint64 player_id  = 1;
+  Team   team       = 2;
+  int32  kills      = 3;
+  int32  deaths     = 4;
+  bool   left_early = 5;   // 도중 이탈 (Surrender 판정, 패널티 근거)
+}
 
-  // 능력치. 가끔 바뀌는 값.
-  //   speed : 초당 이동 거리 (월드 단위/초). 서버가 이동 검증에 쓴다
-  message StatInfo {
-    int32 player_id = 1;
-    int32 max_hp = 2;
-    int32 hp = 3;
-    float speed = 4;
-  }
+// 위치/방향. 2D 탑뷰
+// x, y : 월드 좌표 (1.0 = 1m)
+// yaw  : 바라보는 방향, 도 단위 [0, 360). 0 = +x(오른쪽), 반시계 방향으로 증가
+message Transform {
+  float x       = 1;
+  float y       = 2;
+  float yaw     = 3;
+}
 
-  int64 account_id = 1;
-  StatInfo stat_info = 2;
+message StatInfo {
+  uint64 player_id  = 1;
+  int32 max_hp      = 2;
+  int32 hp          = 3;
+  float speed       = 4;
+}
+
+/////////////////////////////////////////////////
+// 패킷
+/////////////////////////////////////////////////
+
+message Ping {
+  uint64 request_id     = 1;
+  int64 client_time_ms  = 2;
+}
+message Pong {
+  uint64 request_id     = 1;
+  int64 client_time_ms  = 2;
+  int64 server_time_ms  = 3;
+}
+
+message NtfKick {
+  int32 reason = 1;
+}
+
+message ReqLogIn {
+  uint64 account_id = 1;
+}
+
+message ResLogIn {
+  int32 return_code = 1;
 }
 
 message ReqEnterRoom {
-  uint64 room_id = 1;
-  int32 player_id = 2;
+  uint64 room_id  = 1;
 }
 
 message ResEnterRoom {
-  uint64 room_id = 1;
-  int32 player_id = 2;
-  int32 return_code = 3;
+  int32 return_code               = 1;
+  uint64 room_id                  = 2;
+  uint64 player_id                = 3;
+  Team team                       = 4;
+  GameState room_state            = 5;
+  repeated PlayerSummary players  = 6;
 }
 
+message NtfPlayerEnterRoom {
+  PlayerSummary player  = 1;
+}
+
+message NtfPlayerLeaveRoom {
+  uint64 player_id  = 1;
+}
+
+message NtfGameStart {
+  uint64 game_id                  = 1;   // 이번 판 식별자. 결과 기록, 로그, Metrics를 묶는 키
+  int64  server_time_ms           = 2;   // 서버 기준 시작 시각 (Unix ms)
+  int32  match_time_ms            = 3;   // 경기 시간 (180000)
+  int32  target_kills             = 4;   // 목표 킬 (50)
+  repeated PlayerSummary players  = 5;   // 참가자 전원: 팀, 스폰 위치, 초기 스탯
+}
+
+message NtfGameEnd {
+  uint64        game_id         = 1;
+  Team          win_team        = 2;   // TEAM_NONE = 무승부
+  GameEndReason reason          = 3;
+  int32         blue_score      = 4;
+  int32         red_score       = 5;
+  int32         play_time_ms    = 6;  // 게임 진행 시간 (목표 킬이나 기권으로 일찍 끝날 수 있음)
+  repeated PlayerResult results = 7;  // 끝까지 남은 사람 + 도중 이탈자
+}
+
+message NtfCountdown {
+  bool  started        = 1;   // true 시작 / false 취소 (인원 부족으로 Ready 복귀)
+  int64 server_time_ms = 2;   // 카운트다운 시작 시각
+  int32 duration_ms    = 3;   // 3000
+}
+
+message ReqPlayerMove {
+  uint64 account_id = 1;
+  Transform transform = 2;
+}
+
+message ReqPlayerStatUpdate {
+  // 능력치. 가끔 바뀌는 값.
+  // speed : 초당 이동 거리 (월드 단위/초). 서버가 이동 검증에 쓴다
+  int64 account_id = 1;
+  StatInfo stat_info = 2;
+}

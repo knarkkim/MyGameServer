@@ -1,8 +1,11 @@
 add_executable(GameServer
     main.cpp
     GameSession.cpp GameSession.h
+    LoginManager.cpp LoginManager.h
+    User.cpp User.h
     Player.cpp Player.h
     GameRule.cpp GameRule.h
+    ProtoEnumConvert.h
     GameState.h
     Room.cpp Room.h
 )

@@ -2,10 +2,10 @@
 #include "IocpRuntime.h"
 #include "PacketHandler.h"
 #include "PacketSerializer.h"
-#include "Player.h"
 #include "Room.h"
 #include "Service.h"
 #include "SpdlogLogger.h"
+#include "TimeUtil.h"
 #include "GameSession.h"
 
 #include <algorithm>
@@ -20,6 +20,7 @@ namespace
 {
 constexpr ushort PORT = 7777;
 constexpr int WORKER_COUNT = 2;
+constexpr std::size_t MAX_USERS = 1000; // 동시 로그인 상한. TODO : ServerConfig로 이동
 
 using PacketHandlerRef = std::shared_ptr<const protocol::PacketHandler>;
 
@@ -33,6 +34,8 @@ PacketHandlerRef CreatePacketHandler(ILoggerRef logger)
 
         protocol::Pong pong;
         pong.set_request_id(ping.request_id());
+        pong.set_client_time_ms(ping.client_time_ms()); // 클라이언트가 보낸 시각을 그대로 돌려준다
+        pong.set_server_time_ms(NowUnixMs());           // 클라이언트가 서버 시계와의 차이를 계산하는 데 쓴다
 
         auto buffer = protocol::PacketSerializer::Serialize(protocol::PONG, pong);
         if (buffer == nullptr)
@@ -42,22 +45,15 @@ PacketHandlerRef CreatePacketHandler(ILoggerRef logger)
         return true;
     });
 
-    handler->Register<protocol::ReqEnterRoom>(protocol::REQ_ENTER_ROOM, [logger](const SessionRef& session, const protocol::ReqEnterRoom& packet) {
-        
-        auto roomId = packet.room_id();
-        auto playerId = packet.player_id();
-        
-        SERVER_LOG_INFOF(logger, "ReqEnterRoom room_id={}, player_id={}", roomId, playerId);
+    handler->Register<protocol::ReqLogIn>(protocol::REQ_LOG_IN, [](const SessionRef& session, const protocol::ReqLogIn& login) {
+        // 이 핸들러는 GameSession에만 등록된다.
+        std::static_pointer_cast<GameServer::GameSession>(session)->HandleReqLogIn(login);
+        return true;
+    });
 
-        protocol::ResEnterRoom res;
-        res.set_player_id(packet.player_id());
-
-        auto buffer = protocol::PacketSerializer::Serialize(protocol::RES_ENTER_ROOM, res);
-        if (buffer == nullptr)
-            return false;
-
-        session->Send(buffer);
-
+    handler->Register<protocol::ReqEnterRoom>(protocol::REQ_ENTER_ROOM, [](const SessionRef& session, const protocol::ReqEnterRoom& enterRoom) {
+        // 이 핸들러는 GameSession에만 등록된다.
+        std::static_pointer_cast<GameServer::GameSession>(session)->HandleReqEnterRoom(enterRoom);
         return true;
     });
 
@@ -79,10 +75,13 @@ namespace GameServer {
         GameRuleConfig ruleConfig;              // 기본: 6:6, 3분, 목표 50킬
         ruleConfig.minPlayersToStart = minPlayersToStart;
         auto room = std::make_shared<Room>(runtime.Jobs(), runtime.Timer(), ruleConfig, logger);
+        auto loginManager = std::make_shared<LoginManager>(MAX_USERS);
 
         auto service = std::make_shared<ServerService>(
             NetAddress(L"127.0.0.1", PORT), runtime.Core(),
-            [logger, handler, room] { return std::make_shared<GameSession>(logger, handler, room); },
+            [logger, handler, room, loginManager] {
+                return std::make_shared<GameSession>(logger, handler, room, loginManager);
+            },
             ServerServiceOptions{.AcceptCount = 16}, logger);
 
         if (service->Start())
