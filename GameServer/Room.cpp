@@ -38,9 +38,9 @@ namespace GameServer{
     }
 
     Room::Room(std::uint64_t roomId, std::weak_ptr<RoomManager> manager, std::weak_ptr<Common::GlobalJobQueue> global,
-        Common::GlobalTimer& timer, GameRuleConfig ruleConfig, ILoggerRef logger)
+        Common::GlobalTimer& timer, GameRuleConfig ruleConfig, GameResultRecorderRef recorder, ILoggerRef logger)
         : JobQueue(std::move(global)), _roomId(roomId), _manager(std::move(manager)), _log(std::move(logger)),
-          _timer(timer), _rule(ruleConfig)
+          _timer(timer), _recorder(std::move(recorder)), _rule(ruleConfig)
     {
     }
 
@@ -118,7 +118,8 @@ namespace GameServer{
             _players.size());
 
         if (_state == GameState::Playing)
-            _leftPlayers.push_back(LeftPlayer{playerId, team, player->Kills(), player->Deaths()});
+            _leftPlayers.push_back(
+                LeftPlayer{playerId, player->GetUser()->GetAccountId(), team, player->Kills(), player->Deaths()});
 
         protocol::NtfPlayerLeaveRoom ntf;
         ntf.set_player_id(playerId);
@@ -225,6 +226,7 @@ namespace GameServer{
         case GameState::Playing:
             _gameId = GenerateGameId();
             _gameStartedAt = std::chrono::steady_clock::now();
+            _gameStartedAtUnixMs = NowUnixMs();
             _leftPlayers.clear();
             _pendingAttacks.clear();
             _rule.ResetScore();
@@ -243,7 +245,8 @@ namespace GameServer{
             SERVER_LOG_INFOF(_log, "Game result. game_id={}, winner={}, reason={}, score Blue {} : Red {}", _gameId,
                 _result->winner == Team::None ? "Draw" : ToString(_result->winner), ToString(_result->reason),
                 _result->blueScore, _result->redScore);
-            BroadcastGameEnd(); // TODO : GameResult 기록
+            BroadcastGameEnd();
+            RecordResult();
             break;
         }
     }
@@ -661,6 +664,32 @@ namespace GameServer{
             FillPlayerSummary(*player, *ntf.add_players());
 
         Broadcast(protocol::PacketSerializer::Serialize(protocol::NTF_GAME_START, ntf));
+    }
+
+    void Room::RecordResult()
+    {
+        if (_recorder == nullptr)
+            return;
+
+        // 값으로 만들어 넘긴다 -> 기록기 스레드가 Room/Player를 건드리지 않는다
+        GameRecord record;
+        record.gameId = _gameId;
+        record.roomId = _roomId;
+        record.startedAtUnixMs = _gameStartedAtUnixMs;
+        record.endedAtUnixMs = NowUnixMs();
+        record.playTimeMs = ToMs32(std::chrono::steady_clock::now() - _gameStartedAt);
+        record.result = *_result;
+
+        record.players.reserve(_players.size() + _leftPlayers.size());
+        for (const auto& [playerId, player] : _players)
+        {
+            record.players.push_back(PlayerRecord{playerId, player->GetUser()->GetAccountId(), player->GetTeam(),
+                player->Kills(), player->Deaths(), false});
+        }
+        for (const auto& left : _leftPlayers)
+            record.players.push_back(PlayerRecord{left.playerId, left.accountId, left.team, left.kills, left.deaths, true});
+
+        _recorder->Record(std::move(record));
     }
 
     void Room::BroadcastGameEnd()

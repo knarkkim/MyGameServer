@@ -6,6 +6,8 @@ add_executable(GameServer
     Player.cpp Player.h
     PlayerInput.h
     GameRule.cpp GameRule.h
+    GameRecord.h
+    FileGameResultRecorder.cpp FileGameResultRecorder.h
     ProtoEnumConvert.h
     GameState.h
     FixedTickClock.cpp FixedTickClock.h

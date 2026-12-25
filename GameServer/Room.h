@@ -1,6 +1,7 @@
 #pragma once
 
 #include "FixedTickClock.h"
+#include "GameRecord.h"
 #include "GameRule.h"
 #include "GameState.h"
 #include "JobQueue.h"
@@ -66,7 +67,8 @@ namespace GameServer {
 
         // RoomManager가 만든다. 입장 결과와 상태 변화를 manager에게 보고한다
         Room(std::uint64_t roomId, std::weak_ptr<RoomManager> manager, std::weak_ptr<Common::GlobalJobQueue> global,
-            Common::GlobalTimer& timer, GameRuleConfig ruleConfig, ServerCore::ILoggerRef logger);
+            Common::GlobalTimer& timer, GameRuleConfig ruleConfig, GameResultRecorderRef recorder,
+            ServerCore::ILoggerRef logger);
 
         // 생성 후 바뀌지 않으므로 어느 스레드에서 읽어도 된다
         std::uint64_t GetId() const { return _roomId; }
@@ -130,11 +132,13 @@ namespace GameServer {
         void BroadcastGameStart();
         void BroadcastGameEnd();
         void FillPlayerSummary(const Player& player, protocol::PlayerSummary& out) const;
+        void RecordResult(); // Finished에서 결과를 기록기로 넘긴다 (실제 저장은 기록기 스레드)
 
         // 경기 중 나간 플레이어 (NtfGameEnd 결과에 left_early로 남긴다)
         struct LeftPlayer
         {
             std::uint64_t playerId = 0;
+            std::uint64_t accountId = 0;
             Team team = Team::None;
             int kills = 0;
             int deaths = 0;
@@ -144,6 +148,7 @@ namespace GameServer {
         std::weak_ptr<RoomManager> _manager; // 방이 manager 수명을 붙잡지 않는다
         ServerCore::ILoggerRef _log;
         Common::GlobalTimer& _timer;
+        GameResultRecorderRef _recorder; // null이면 기록하지 않는다
     
         std::unordered_map<std::uint64_t, PlayerRef> _players; // key: userId (= Player::GetId())
         GameRule _rule;                                         // 팀 배정, 점수, 승패 판정
@@ -155,6 +160,7 @@ namespace GameServer {
         // 이번 판 정보 (Playing 진입 시 초기화)
         std::uint64_t _gameId = 0;
         std::chrono::steady_clock::time_point _gameStartedAt{};
+        std::int64_t _gameStartedAtUnixMs = 0; // 기록용 (벽시계)
         std::vector<LeftPlayer> _leftPlayers;
 
         // 다음 SimulateTick에서 판정할 공격 요청 (userId, 입력)

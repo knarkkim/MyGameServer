@@ -1,4 +1,5 @@
 #include "CoreMacro.h"
+#include "FileGameResultRecorder.h"
 #include "IocpRuntime.h"
 #include "PacketHandler.h"
 #include "PacketSerializer.h"
@@ -22,6 +23,7 @@ namespace
 constexpr ushort PORT = 7777;
 constexpr int WORKER_COUNT = 2;
 constexpr std::size_t MAX_USERS = 1000; // 동시 로그인 상한. TODO : ServerConfig로 이동
+constexpr const char* GAME_RESULT_PATH = "results/game_results.jsonl"; // 실행 위치 기준. TODO : ServerConfig로 이동
 
 using PacketHandlerRef = std::shared_ptr<const protocol::PacketHandler>;
 
@@ -89,10 +91,15 @@ namespace GameServer {
         if (!runtime.Start())
             return 1;
 
+        // 게임 결과 기록 (파일, 전용 스레드). 실패해도 서버는 뜨고 결과만 기록하지 않는다
+        auto recorder = std::make_shared<FileGameResultRecorder>(GAME_RESULT_PATH, logger);
+        if (!recorder->Start())
+            SERVER_LOG_WARNF(logger, "Game results will not be recorded");
+
         // 방은 RoomManager가 필요할 때 만든다 (자동 배정 시 빈자리가 없으면 새 방)
         GameRuleConfig ruleConfig;              // 기본: 6:6, 3분, 목표 50킬
         ruleConfig.minPlayersToStart = minPlayersToStart;
-        auto roomManager = std::make_shared<RoomManager>(runtime.Jobs(), runtime.Timer(), ruleConfig, logger);
+        auto roomManager = std::make_shared<RoomManager>(runtime.Jobs(), runtime.Timer(), ruleConfig, recorder, logger);
         auto loginManager = std::make_shared<LoginManager>(MAX_USERS);
 
         auto service = std::make_shared<ServerService>(
@@ -113,11 +120,12 @@ namespace GameServer {
             SERVER_LOG_ERRORF(logger, "service start failed");
         }
 
-        // 종료 순서: Service 닫기 -> 런타임(워커, Winsock) 정리
+        // 종료 순서: Service 닫기 -> 런타임(워커, Winsock) 정리 -> 결과 기록기(남은 기록 쓰기)
         service->CloseService();
         service.reset();
         runtime.Stop(); // Job 워커가 멈춘 뒤라 RoomManager / Room에 남은 Job은 실행되지 않는다
         roomManager.reset();
+        recorder->Stop(); // Room Job이 더 돌지 않으니 남은 기록을 다 쓰고 멈춘다
 
         logger->Shutdown();
         return 0;

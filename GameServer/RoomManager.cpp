@@ -10,8 +10,9 @@ using namespace ServerCore;
 namespace GameServer
 {
     RoomManager::RoomManager(std::weak_ptr<Common::GlobalJobQueue> global, Common::GlobalTimer& timer,
-        GameRuleConfig ruleConfig, ILoggerRef logger)
-        : JobQueue(global), _log(std::move(logger)), _jobs(global), _timer(timer), _ruleConfig(ruleConfig)
+        GameRuleConfig ruleConfig, GameResultRecorderRef recorder, ILoggerRef logger)
+        : JobQueue(global), _log(std::move(logger)), _jobs(global), _timer(timer), _ruleConfig(ruleConfig),
+          _recorder(std::move(recorder))
     {
     }
 
@@ -130,7 +131,7 @@ namespace GameServer
     {
         const auto roomId = _nextRoomId++;
         auto self = std::static_pointer_cast<RoomManager>(shared_from_this());
-        auto room = std::make_shared<Room>(roomId, self, _jobs, _timer, _ruleConfig, _log);
+        auto room = std::make_shared<Room>(roomId, self, _jobs, _timer, _ruleConfig, _recorder, _log);
 
         const auto it = _rooms.emplace(roomId, RoomInfo{room}).first;
         SERVER_LOG_INFOF(_log, "Room created. room={}, rooms={}", roomId, _rooms.size());
