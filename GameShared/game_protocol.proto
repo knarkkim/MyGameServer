@@ -7,6 +7,9 @@ enum PacketId {
   PACKET_ID_NONE = 0;
   PING = 1;
   PONG = 2;
+
+  REQ_ENTER_ROOM = 101;
+  RES_ENTER_ROOM = 102;
 }
 
 message Ping {
