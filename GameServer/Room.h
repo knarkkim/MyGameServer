@@ -1,12 +1,15 @@
 #pragma once
 
+#include "FixedTickClock.h"
 #include "GameRule.h"
 #include "GameState.h"
 #include "JobQueue.h"
 #include "Player.h"
+#include "TickStats.h"
 #include "Types.h"
 #include "User.h"
 
+#include <atomic>
 #include <chrono>
 #include <cstdint>
 #include <memory>
@@ -41,6 +44,14 @@ namespace GameServer {
     class Room : public Common::JobQueue
     {
     public:
+        // 게임 틱 (고정 스텝). Playing 동안 시뮬레이션은 항상 1/TICK_RATE초 단위로만 진행한다.
+        // 깨어나는 시각이 늦거나 이르면 한 번에 도는 스텝 수(0, 1, 2 ...)로 맞춘다.
+        // TODO : ServerConfig로 이동
+        static constexpr int TICK_RATE = 30;
+        static constexpr auto TICK_INTERVAL = std::chrono::nanoseconds(1'000'000'000 / TICK_RATE); // 타이머 주기 33.3ms
+        // 한 번 깨어났을 때 따라잡는 최대 스텝 수 (약 166ms). 넘는 만큼은 버린다 (spiral of death 방지)
+        static constexpr int MAX_CATCH_UP_STEPS = 5;
+
         // RoomManager가 만든다. 입장 결과와 상태 변화를 manager에게 보고한다
         Room(std::uint64_t roomId, std::weak_ptr<RoomManager> manager, std::weak_ptr<Common::GlobalJobQueue> global,
             Common::GlobalTimer& timer, GameRuleConfig ruleConfig, ServerCore::ILoggerRef logger);
@@ -67,6 +78,16 @@ namespace GameServer {
 
         // 결과를 확정하고 Finished로 전이
         void Finish(const GameResult& result);
+
+        // ---- 게임 틱 (Job 안에서만) ----
+        void StartTick(); // Playing 진입 시
+        void StopTick();  // Finished 진입 시
+        // 타이머가 TICK_INTERVAL마다 DoAsync로 넣는다.
+        // FixedTickClock이 알려 주는 만큼 SimulateTick을 0번 이상 돌린다
+        void Update();
+        // 고정 스텝 한 번. dt는 항상 _tickClock.DeltaSeconds(), tick은 이번에 시뮬레이션하는 틱 번호
+        // 게임 진행(이동, 전투)은 여기서 한다
+        void SimulateTick(std::uint64_t tick);
 
         // ---- RoomManager 보고 (Job 안에서만) ----
         void ReportEnterResult(std::uint64_t userId, bool accepted);
@@ -109,6 +130,15 @@ namespace GameServer {
         std::uint64_t _gameId = 0;
         std::chrono::steady_clock::time_point _gameStartedAt{};
         std::vector<LeftPlayer> _leftPlayers;
+
+        // 게임 틱
+        std::uint64_t _tickTimerId = 0;        // GlobalTimer 반복 예약 id (0 = 멈춤)
+        std::atomic<bool> _updateQueued{false}; // 타이머 스레드와 Room Job이 함께 보는 값 (atomic)
+
+        // 고정 스텝 시간축. CurrentTick() = 이 방의 게임 시간, 클라와 주고받는 인게임 패킷의 기준
+        FixedTickClock _tickClock{TICK_RATE, MAX_CATCH_UP_STEPS};
+        // 틱 통계 (1초마다 Debug 로그). OnSkipped만 타이머 스레드에서 호출
+        TickStats _tickStats;
     };
     
     using RoomRef = std::shared_ptr<Room>;

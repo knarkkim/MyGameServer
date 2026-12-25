@@ -7,10 +7,13 @@ add_executable(GameServer
     GameRule.cpp GameRule.h
     ProtoEnumConvert.h
     GameState.h
+    FixedTickClock.cpp FixedTickClock.h
+    TickStats.cpp TickStats.h
     Room.cpp Room.h
+    TimerResolution.h
     RoomManager.cpp RoomManager.h
 )
-target_link_libraries(GameServer PRIVATE NetRuntime Logging GameShared)
+target_link_libraries(GameServer PRIVATE NetRuntime Logging GameShared winmm) # winmm: timeBeginPeriod
 
 if(MSVC)
     target_compile_options(GameServer PRIVATE /W4)

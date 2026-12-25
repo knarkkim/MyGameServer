@@ -6,6 +6,7 @@
 #include "Service.h"
 #include "SpdlogLogger.h"
 #include "TimeUtil.h"
+#include "TimerResolution.h"
 #include "GameSession.h"
 
 #include <algorithm>
@@ -66,6 +67,13 @@ namespace GameServer {
     {
         ILoggerRef logger = std::make_shared<Logging::SpdlogLogger>("GameServer");
         PacketHandlerRef handler = CreatePacketHandler(logger);
+
+        // 게임 틱(GlobalTimer) 정밀도를 위해 타이머 해상도를 1ms로. Run이 끝날 때 자동으로 되돌린다
+        TimerResolutionScope timerResolution(1);
+        if (timerResolution.IsActive())
+            SERVER_LOG_INFOF(logger, "Timer resolution set to {}ms", timerResolution.PeriodMs());
+        else
+            SERVER_LOG_WARNF(logger, "Timer resolution request failed ({}ms). Tick interval may jitter.", timerResolution.PeriodMs());
 
         Common::IocpRuntime runtime(logger, WORKER_COUNT);
         if (!runtime.Start())

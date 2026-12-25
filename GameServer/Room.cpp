@@ -207,8 +207,10 @@ namespace GameServer{
             SpawnAll();
             BroadcastGameStart();
             ScheduleStateTimeout(_rule.Config().matchTime);
+            StartTick();
             break;
         case GameState::Finished:
+            StopTick();
             if (!_result)
             {
                 SERVER_LOG_ERRORF(_log, "Game finished without result. game_id={}", _gameId);
@@ -251,6 +253,99 @@ namespace GameServer{
         default:
             break;
         }
+    }
+
+    // ---------------------------------------------------------------------
+    // 게임 틱
+    // ---------------------------------------------------------------------
+
+    void Room::StartTick()
+    {
+        if (_tickTimerId != 0)
+            return;
+
+        const auto now = std::chrono::steady_clock::now();
+        _tickClock.Start(now);
+        _tickStats.Reset(now, _tickClock.CurrentTick(), _tickClock.TotalDroppedTicks());
+        _updateQueued.store(false);
+
+        // 타이머 콜백은 타이머 스레드에서 실행된다 -> Room 상태는 건드리지 않고 Update를 Job으로 넣기만 한다.
+        // Room은 weak_ptr로 잡아 타이머가 Room 수명을 늘리지 않게 한다.
+        auto weak = std::weak_ptr(std::static_pointer_cast<Room>(shared_from_this()));
+        _tickTimerId = _timer.ScheduleRepeat(TICK_INTERVAL, [weak] {
+            auto room = weak.lock();
+            if (room == nullptr)
+                return;
+
+            // 이전 Update가 아직 실행되지 않았으면 하나 더 넣지 않는다 (Update가 큐에 쌓이지 않게).
+            // 건너뛴 시간은 다음 Update에서 FixedTickClock이 스텝을 더 돌려 따라잡는다.
+            if (room->_updateQueued.exchange(true))
+            {
+                room->_tickStats.OnSkipped();
+                return;
+            }
+            room->DoAsync(&Room::Update);
+        });
+
+        SERVER_LOG_INFOF(_log, "Tick started. room={}, rate={}Hz", _roomId, TICK_RATE);
+    }
+
+    void Room::StopTick()
+    {
+        if (_tickTimerId == 0)
+            return;
+
+        _timer.Cancel(_tickTimerId);
+        _tickTimerId = 0;
+        SERVER_LOG_INFOF(_log, "Tick stopped. room={}, ticks={}, dropped={}", _roomId, _tickClock.CurrentTick(),
+            _tickClock.TotalDroppedTicks());
+    }
+
+    void Room::Update()
+    {
+        // 다음 깨우기부터 다시 넣을 수 있게 먼저 내린다
+        _updateQueued.store(false);
+
+        // StopTick 직전에 넣어진 Update가 늦게 실행될 수 있다
+        if (_state != GameState::Playing)
+            return;
+
+        const auto now = std::chrono::steady_clock::now();
+
+        // 목표 틱까지 고정 dt로 진행. 늦게 깨어나면 여러 번, 일찍 깨어나면 0번
+        const auto advance = _tickClock.Advance(now);
+        for (int i = 0; i < advance.steps; ++i)
+            SimulateTick(advance.firstTick + static_cast<std::uint64_t>(i));
+
+        if (advance.droppedTicks > 0)
+        {
+            SERVER_LOG_WARNF(_log, "Tick overrun. room={}, dropped={} ticks, tick={}", _roomId, advance.droppedTicks,
+                _tickClock.CurrentTick());
+        }
+
+        // TODO : 상태 동기화 전송 (_tickClock.CurrentTick() 기준 스냅샷. 매 깨우기 또는 N틱마다)
+
+        _tickStats.OnWake(now, advance.steps);
+        if (const auto report = _tickStats.TryCollect(now, _tickClock.CurrentTick(), _tickClock.TotalDroppedTicks()))
+        {
+            // 목표: steps ≈ TICK_RATE, max_steps 1~2, dropped 0.
+            // wakes가 TICK_RATE보다 적고 max_steps가 크면 깨우기가 늦거나(타이머 해상도) Job이 밀린 것
+            SERVER_LOG_DEBUGF(_log,
+                "Tick stats. room={}, tick={}, steps={}, wakes={}, max_steps={}, max_wake_interval={}us, dropped={}, skipped={}",
+                _roomId, report->tick, report->steps, report->wakes, report->maxSteps,
+                std::chrono::duration_cast<std::chrono::microseconds>(report->maxWakeInterval).count(), report->dropped,
+                report->skipped);
+        }
+    }
+
+    void Room::SimulateTick([[maybe_unused]] std::uint64_t tick)
+    {
+        [[maybe_unused]] const float dt = _tickClock.DeltaSeconds();
+
+        // TODO : 고정 스텝마다 할 일 (dt는 항상 같다 -> 결과가 깨어나는 시각과 무관)
+        //   - tick에 해당하는 클라이언트 입력 적용 및 검증 (이동 거리 <= speed * dt)
+        //   - 물리/충돌, 전투/피격 판정, 부활 대기 감소
+        //   - 랙 보상용 위치 기록 (tick별)
     }
 
     // ---------------------------------------------------------------------
