@@ -155,7 +155,7 @@ namespace ServerCore
 		// 비동기 작업에서 데이터를 사용해야 하는 경우
 		// 별도의 메모리에 복사하거나 역직렬화된 객체의
 		// 소유권을 전달해야 한다.
-		virtual void OnRecv(const char* data, int /*len*/) {}
+		virtual void OnRecv(const char* /*data*/, int /*len*/) {}
 		virtual void OnDisconnected() {}
 
 	private:

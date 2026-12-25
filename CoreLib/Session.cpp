@@ -1216,8 +1216,8 @@ namespace ServerCore
 					{
 						if (!SocketUtils::CloseSocket(_clientSocket))
 						{
-							const int errorCode = WSAGetLastError();
-							SERVER_LOG_FATALF(_logger, "Discard socket close failed. sessionId={}, connectionId={}, errorCode={}", _sessionId, _connectionId, errorCode);
+							const int errCode = WSAGetLastError();
+							SERVER_LOG_FATALF(_logger, "Discard socket close failed. sessionId={}, connectionId={}, errorCode={}", _sessionId, _connectionId, errCode);
 
 							std::terminate();
 						}

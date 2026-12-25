@@ -182,7 +182,7 @@ namespace ServerCore
 		return reinterpret_cast<HANDLE>(_listenSocket);
 	}
 
-	void Listener::Dispatch(IocpEvent* iocpEvent, DWORD numOfBytes, bool success, DWORD errorCode)
+	void Listener::Dispatch(IocpEvent* iocpEvent, DWORD /*numOfBytes*/, bool success, DWORD errorCode)
 	{
 		AcceptEvent* acceptEvent = static_cast<AcceptEvent*>(iocpEvent);
 		if (acceptEvent == nullptr)
@@ -734,7 +734,7 @@ namespace ServerCore
 			return true;
 		}
 
-		if(!SocketUtils::SetTcpNoDelay(session->GetSocket(), listenSocket)) {
+		if(!SocketUtils::SetTcpNoDelay(session->GetSocket(), 1)) {
 			SERVER_LOG_WARNF(_logger, "Failed to Set TcpNoDelay.");
 		}
 
