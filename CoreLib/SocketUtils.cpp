@@ -105,7 +105,7 @@ namespace ServerCore
 
 	SOCKET SocketUtils::CreateSocket() noexcept
 	{
-		return WSASocket(
+		return WSASocketW(
 			AF_INET,
 			SOCK_STREAM,
 			IPPROTO_TCP,
