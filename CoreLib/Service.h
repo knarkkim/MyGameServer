@@ -105,7 +105,6 @@ namespace ServerCore
 		// Service lifecycle. 모두 _lock으로 보호한다.
 		bool _startRequested = false;
 		bool _startInProgress = false;
-		bool _isClosing = false;
 		bool _closeStarted = false;
 		bool _closeCompleted = false;
 

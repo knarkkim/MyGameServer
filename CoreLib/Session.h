@@ -169,7 +169,6 @@ namespace ServerCore
 	private:
 		const UINT64 _sessionId;
 		UINT64 _connectionId = 0;
-		UINT64 _generation = 0; // I/O 이벤트의 generation 식별용.
 
 		mutable mutex _lock;
 		weak_ptr<Service> _service;
@@ -181,7 +180,6 @@ namespace ServerCore
 		bool _connectProcessing = false;
 
 		bool _socketReusable = false;
-		bool _disconnectRequested = false;
 		bool _finalizeRequested = false;
 
 		DisconnectPolicy _disconnectPolicy = DisconnectPolicy::Recycle;

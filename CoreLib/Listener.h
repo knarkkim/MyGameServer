@@ -119,8 +119,6 @@ namespace ServerCore
 		thread _retryThread;
 		bool _acceptFaulted = false;
 		int _lastAcceptError = 0;
-
-		bool _retryWorkerStopping = false;
 		//>
 
 		SOCKET _listenSocket = INVALID_SOCKET;

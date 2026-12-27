@@ -184,7 +184,6 @@ namespace ServerCore
 			_connectState.store(ConnectState::Connecting);
 
 			_socketReusable = false;
-			_disconnectRequested = false;
 			_connectProcessing = true;
 		}
 
@@ -260,13 +259,13 @@ namespace ServerCore
 				std::terminate();
 			}
 
-			if (_disconnectRequested) {
+			if (_finalizeRequested) {
 				return false;
 			}
 
 			_connectEvent.Init();
 			_connectEvent.SetOwner(shared_from_this());
-			_connectEvent.SetGeneration(_generation);
+			_connectEvent.SetGeneration(_connectionId);
 
 			DWORD numOfBytes = 0;
 
@@ -297,14 +296,14 @@ namespace ServerCore
 
 	void Session::ProcessConnect(bool success, DWORD errorCode)
 	{
-		bool disconnectRequested = false;
+		bool finalizeRequested = false;
 
 		{
 			lock_guard<mutex> guard(_lock);
 
 			const UINT64 eventGeneration = _connectEvent.GetGeneration();
 
-			if (eventGeneration != _generation)
+			if (eventGeneration != _connectionId)
 			{
 				ASSERT(false && "Connect completion generation mismatch.");
 				std::terminate();
@@ -335,7 +334,7 @@ namespace ServerCore
 
 			_connectState.store(success ? ConnectState::Connected : ConnectState::Disconnected);
 
-			disconnectRequested = _disconnectRequested;
+			finalizeRequested = _finalizeRequested;
 		}
 
 		ScopeGuard finishGuard([this]()
@@ -370,7 +369,7 @@ namespace ServerCore
 			return;
 		}
 
-		if (disconnectRequested)
+		if (finalizeRequested)
 		{
 			InternalDisconnect("Disconnect requested while connecting.");
 			return;
@@ -413,7 +412,6 @@ namespace ServerCore
 			}
 
 			_socketReusable = false;
-			_disconnectRequested = false;
 
 			_connectProcessing = true;
 
@@ -583,7 +581,7 @@ namespace ServerCore
 				else {
 					_sendEvent.Init();
 					_sendEvent.SetOwner(shared_from_this());
-					_sendEvent.SetGeneration(_generation);
+					_sendEvent.SetGeneration(_connectionId);
 
 					array<WSABUF, MAX_WSABUF_COUNT> wsaBufs{};
 					DWORD bufferCount = 0;
@@ -640,7 +638,7 @@ namespace ServerCore
 		{
 			lock_guard<mutex> guard(_lock);
 
-			if (_sendEvent.GetGeneration() != _generation)
+			if (_sendEvent.GetGeneration() != _connectionId)
 			{
 				ASSERT(false && "Send completion generation mismatch.");
 				terminate();
@@ -815,7 +813,7 @@ namespace ServerCore
 				} else {
 					_recvEvent.Init();
 					_recvEvent.SetOwner(shared_from_this());
-					_recvEvent.SetGeneration(_generation);
+					_recvEvent.SetGeneration(_connectionId);
 
 					DWORD numOfBytes = 0;
 					DWORD flags = 0;
@@ -867,7 +865,7 @@ namespace ServerCore
 		{
 			lock_guard<mutex> guard(_lock);
 
-			if (_recvEvent.GetGeneration() != _generation)
+			if (_recvEvent.GetGeneration() != _connectionId)
 			{
 				ASSERT(false && "Recv completion generation mismatch.");
 
@@ -1088,7 +1086,7 @@ namespace ServerCore
 		{
 			lock_guard<mutex> guard(_lock);
 
-			if (_disconnectEvent.GetGeneration() != _generation)
+			if (_disconnectEvent.GetGeneration() != _connectionId)
 			{
 				ASSERT(false &&
 					"Disconnect completion generation mismatch.");
@@ -1176,11 +1174,10 @@ namespace ServerCore
 			{
 			case ConnectState::Connecting:
 			{
-				if (_disconnectRequested)
+				if (_finalizeRequested)
 					return true;
 
 				// ConnectEx 완료 이후 연결 종료를 수행한다.
-				_disconnectRequested = true;
 				_finalizeRequested = true;
 
 				if (_connectPending)
@@ -1300,7 +1297,7 @@ namespace ServerCore
 
 				_disconnectEvent.SetOwner(shared_from_this());
 
-				_disconnectEvent.SetGeneration(_generation);
+				_disconnectEvent.SetGeneration(_connectionId);
 
 				const BOOL result = SocketUtils::DisconnectEx(_clientSocket,
 															&_disconnectEvent,
@@ -1667,7 +1664,6 @@ namespace ServerCore
 		_recvBuffer.Reset();
 
 		_netAddress = {};
-		_disconnectRequested = false;
 
 		return true;
 	}
@@ -1704,11 +1700,9 @@ namespace ServerCore
 
 		// 새로운 논리적 연결의 시작.
 		_finalizeRequested = false;
-		_disconnectRequested = false;
 		_socketReusable = false;
 		_disconnectPolicy = DisconnectPolicy::Recycle;
 
-		++_generation;
 		_connectionId = GenerateConnectionId();
 
 		return true;

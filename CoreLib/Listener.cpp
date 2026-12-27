@@ -83,9 +83,6 @@ namespace ServerCore
 
 			_isStopping = true;
 
-			// Retry Worker의 신규 등록을 중단한다.
-			_retryWorkerStopping = true;
-
 			// 아직 등록되지 않은 AcceptEvent는 재시도하지 않는다.
 			_retryAcceptEvents.clear();
 
@@ -418,7 +415,6 @@ namespace ServerCore
 
 				if (!_isStopping)
 				{
-					_retryWorkerStopping = false;
 					_retryThread = thread(&Listener::RetryAcceptWorker, this);
 				}
 			}
@@ -510,25 +506,22 @@ namespace ServerCore
 				ReleaseListenSocket();
 			});
 
-		bool pendingCounted = false;
-		bool acceptPending = false;
-
-		auto rollbackAccept = ScopeGuard([&]()
-			{
-				if (acceptPending)
-					return;
-
-				acceptEvent->SetSession(nullptr);
-
-				if (pendingCounted)
-				{
-					CompleteAccept();
-				}
-			});
-
+		bool pendingCounted = false;		
 		bool registeredPending = false;
+		auto rollbackAccept = ScopeGuard([&]()
+		{
+			if (registeredPending)
+			return;
+			
+			acceptEvent->SetSession(nullptr);
+			
+			if (pendingCounted)
+			{
+				CompleteAccept();
+			}
+		});
+		
 		int errorCode = 0;
-
 		// AcceptEx를 등록.
 		// Stop()은 registering count가 0이 될 때까지 소켓을 닫지 않는다.
 		{
@@ -590,7 +583,7 @@ namespace ServerCore
 		}
 			
 		// Session 소유권이 AcceptEvent로 넘어갔다.
-		acceptPending = true;
+		pendingCounted = true;
 
 		// AcceptEvent가 Session을 소유하므로 local ownership 해제.
 		session = nullptr;
@@ -920,7 +913,7 @@ namespace ServerCore
 		{
 			lock_guard<mutex> guard(_lock);
 
-			if (_isStopping || _retryWorkerStopping)
+			if (_isStopping)
 				return;
 
 			// 동일 이벤트가 중복 등록되는 것을 방지한다.
@@ -956,7 +949,7 @@ namespace ServerCore
 				unique_lock<mutex> guard(_lock);
 
 				while (true) {
-					if (_retryWorkerStopping)
+					if (_isStopping)
 						return;
 
 					if (_retryAcceptEvents.empty())

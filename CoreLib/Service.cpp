@@ -35,7 +35,6 @@ namespace ServerCore
 	Service::~Service()
 	{
 		ASSERT(_closeStarted);
-		ASSERT(_isClosing);
 		ASSERT(_closeCompleted);
 
 		ASSERT(!_startInProgress);
@@ -95,7 +94,6 @@ namespace ServerCore
 		}
 
 		_closeStarted = true;
-		_isClosing = true;
 
 		// 종료 시작 이전에 진입한 CreateSession 작업이 모두 끝날 때까지 대기.
 		_sessionDrained.wait(guard, [this]()
@@ -161,7 +159,6 @@ namespace ServerCore
 			lock_guard<mutex> guard(_lock);
 
 			if (!_closeStarted ||
-				!_isClosing ||
 				_closeCompleted ||
 				_startInProgress ||
 				!_sessions.empty() ||
@@ -184,9 +181,9 @@ namespace ServerCore
 		lock_guard<mutex> guard(_lock);
 
 		ASSERT(!_startRequested);
-		ASSERT(!_isClosing);
+		ASSERT(!_closeStarted);
 
-		if (_startRequested || _isClosing)
+		if (_startRequested || _closeStarted)
 			return;
 
 		_sessionAllocator = move(sessionAllocator);
@@ -202,7 +199,7 @@ namespace ServerCore
 		{
 			lock_guard<mutex> guard(_lock);
 
-			if (_isClosing)
+			if (_closeStarted)
 				return;
 
 			sessions.reserve(_sessions.size());
@@ -224,7 +221,7 @@ namespace ServerCore
 			{
 				lock_guard<mutex> guard(_lock);
 
-				if (_isClosing || _sessionAllocator == nullptr)
+				if (_closeStarted || _sessionAllocator == nullptr)
 					return nullptr;
 
 				allocator = _sessionAllocator;
@@ -344,7 +341,7 @@ namespace ServerCore
 		{
 			lock_guard<mutex> guard(_lock);
 
-			if (_isClosing)
+			if (_closeStarted)
 				return false;
 
 			const auto [it, inserted] =_sessions.emplace(session, ManagedSession{connectionId});
@@ -396,7 +393,7 @@ namespace ServerCore
 
 			++_sessionCleanupCount;
 
-			tryRecycle = (policy == SessionCleanupPolicy::Recycle) && !_isClosing;
+			tryRecycle = (policy == SessionCleanupPolicy::Recycle) && !_closeStarted;
 		}
 
 		ScopeGuard finishCleanup([this]()
@@ -511,7 +508,7 @@ namespace ServerCore
 	{
 		lock_guard<mutex> guard(_lock);
 
-		if (_isClosing || _startRequested)
+		if (_closeStarted || _startRequested)
 			return false;
 
 		_startRequested = true;
@@ -536,7 +533,7 @@ namespace ServerCore
 	{
 		lock_guard<mutex> guard(_lock);
 
-		return !_isClosing &&
+		return !_closeStarted &&
 			_sessionAllocator != nullptr &&
 			_iocpCore != nullptr &&
 			_iocpCore->IsValid() &&
@@ -566,7 +563,7 @@ namespace ServerCore
 	{
 		const UINT64 connectionId = session->GetConnectionId();
 		lock_guard<mutex> guard(_lock);
-		if (_isClosing)
+		if (_closeStarted)
 			return AdmissionResult::Closing;
 
 		const auto entry = _sessions.find(session);
