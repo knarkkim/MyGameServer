@@ -147,7 +147,7 @@ namespace GameServer {
             .sessions = metrics.Metrics().Gauge("gameserver_sessions", "Connected sessions"),
         };
 
-        Common::IocpRuntime runtime(logger, config.network.iocpWorkerCount);
+        Common::IocpRuntime runtime(logger, config.network.iocpWorkerCount, config.network.jobWorkerCount);
 
         // Job 대기 시간 (Push -> 실행 시작). Job 워커가 밀리면 커진다. 50us ~ 약 1.6s
         // Start 전에 넘긴다 (워커가 뜬 뒤에는 바꾸지 않는다)

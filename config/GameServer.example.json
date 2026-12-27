@@ -4,6 +4,7 @@
     "bindAddress": "127.0.0.1",
     "port": 7777,
     "iocpWorkerCount": 2,
+    "jobWorkerCount": 1,
     "acceptCount": 16,
     "maxUsers": 10000
   },

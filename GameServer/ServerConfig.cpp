@@ -130,7 +130,7 @@ namespace GameServer
         {
             const Json* section = reader.Section(root, "network");
             if (section == nullptr ||
-                !reader.Object(*section, "network", {"bindAddress", "port", "iocpWorkerCount", "acceptCount", "maxUsers"}))
+                !reader.Object(*section, "network", {"bindAddress", "port", "iocpWorkerCount", "jobWorkerCount", "acceptCount", "maxUsers"}))
                 return;
 
             reader.String(*section, "network", "bindAddress", out.bindAddress);
@@ -138,6 +138,7 @@ namespace GameServer
                 reader.Fail("network.bindAddress", std::format("IPv4 주소여야 합니다 (값: {})", out.bindAddress));
             reader.Integer(*section, "network", "port", out.port, 1, 65535);
             reader.Integer(*section, "network", "iocpWorkerCount", out.iocpWorkerCount, 1, 256);
+            reader.Integer(*section, "network", "jobWorkerCount", out.jobWorkerCount, 1, 256);
             reader.Integer(*section, "network", "acceptCount", out.acceptCount, 1, 65535);
             reader.Integer(*section, "network", "maxUsers", out.maxUsers, 1, 1'000'000);
         }
@@ -234,9 +235,10 @@ namespace GameServer
     std::string Describe(const ServerConfig& config)
     {
         return std::format(
-            "network(bind={}:{}, iocpWorkers={}, accepts={}, maxUsers={}) tick({}Hz, catchUp={}) "
+            "network(bind={}:{}, iocpWorkers={}, jobWorkers={}, accepts={}, maxUsers={}) tick({}Hz, catchUp={}) "
             "game(team={}, minPlayers={}, countdown={}s, match={}s, targetKills={}, respawn={}s) metrics({}, {}) results={}",
-            config.network.bindAddress, config.network.port, config.network.iocpWorkerCount, config.network.acceptCount,
+            config.network.bindAddress, config.network.port, config.network.iocpWorkerCount, config.network.jobWorkerCount,
+            config.network.acceptCount,
             config.network.maxUsers, config.tick.tickRate, config.tick.maxCatchUpSteps, config.game.teamSize,
             config.game.minPlayersToStart, config.game.countdownTime.count(), config.game.matchTime.count(),
             config.game.targetKills, config.game.respawnDelay.count(), MetricsLib::ToString(config.metrics.mode),

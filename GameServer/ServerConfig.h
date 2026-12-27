@@ -24,6 +24,7 @@ namespace GameServer
         std::string bindAddress = "127.0.0.1"; // IPv4
         std::uint16_t port = 7777;
         int iocpWorkerCount = 2;
+        int jobWorkerCount = 1;        // Job 워커 스레드 수 (Room 틱, 패킷 처리 Job을 실행)
         int acceptCount = 16;          // 미리 걸어 두는 AcceptEx 수 (동시에 받아 줄 수 있는 접속 대기)
         std::size_t maxUsers = 10000;  // 동시 로그인 상한
     };
