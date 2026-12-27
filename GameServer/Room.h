@@ -66,6 +66,9 @@ namespace GameServer {
         // 깨우기 한 번에 돈 SimulateTick 수. 0 = 일찍 깨어남, 1 = 정상, 2 이상 = 밀린 틱을 따라잡는 중
         // (Metrics 모드가 아니면 Null 구현이라 호출해도 아무 일도 하지 않는다. nullptr는 아니다)
         MetricsLib::HistogramRef stepsPerWake;
+        // 틱 지연(초): 이번 깨우기에서 처리할 첫 틱이 시작됐어야 할 시각 -> 실제로 처리를 시작한 시각.
+        // 타이머가 늦게 깨운 시간 + Job 큐에서 기다린 시간이 합쳐진 값. 커지면 게임이 실제 시간보다 늦게 흐른다
+        MetricsLib::HistogramRef tickLag;
         // 따라잡기 상한(maxCatchUpSteps)을 넘어 버린 틱 수 누적. 0이 정상. 늘어나면 게임 시간이 실제 시간보다 늦어진다
         MetricsLib::CounterRef droppedTicks;
         // 타이머가 깨우려 했는데 이전 Update가 아직 Job 큐에서 실행되지 않아 건너뛴 횟수.

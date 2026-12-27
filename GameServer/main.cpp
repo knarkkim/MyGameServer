@@ -117,11 +117,16 @@ namespace GameServer {
             .tickRecordPosition = metrics.Profiler().Section("room_tick_record_position"),
             .tickAttack = metrics.Profiler().Section("room_tick_attack"),
             .tickBroadcastSnapshot = metrics.Profiler().Section("room_tick_broadcast_snapshot"),
+
             // 스텝 수는 시간이 아니라 개수라서 Profiler 구간이 아니라 Metrics 히스토그램이다.
             // 버킷 경계 0, 1, ..., maxCatchUpSteps (le="1"까지가 정상)
             .stepsPerWake = metrics.Metrics().Histogram("gameserver_tick_steps_per_wake",
                 "SimulateTick steps per Room::Update wake (0 = early, 1 = on time, >1 = catching up)",
                 MetricsLib::LinearBuckets(0.0, 1.0, config.tick.maxCatchUpSteps + 1)),
+            // 0.5ms ~ 약 1s (정상은 수 ms 이하, 틱 주기 33ms를 넘으면 밀리는 중)
+            .tickLag = metrics.Metrics().Histogram("gameserver_tick_lag_seconds", "Delay from right tick seconds",
+                MetricsLib::ExponentialBuckets(0.0005, 2.0, 12)),
+
             .droppedTicks = metrics.Metrics().Counter("gameserver_tick_dropped_total",
                 "Ticks dropped because a Room::Update was behind by more than maxCatchUpSteps"),
             .timerSkipped = metrics.Metrics().Counter("gameserver_tick_timer_skipped_total",

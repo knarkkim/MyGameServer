@@ -37,6 +37,9 @@ namespace GameServer
         // 호출자는 firstTick부터 steps개의 틱을 순서대로 시뮬레이션한다.
         AdvanceResult Advance(Clock::time_point now);
 
+        // tick이 시작돼야 하는 시각 (epoch 기준). 틱을 버리면 epoch가 밀리므로 그 뒤의 시각도 함께 밀린다
+        Clock::time_point TimeOf(std::uint64_t tick) const { return _epoch + DurationOf(tick); }
+
         std::uint64_t CurrentTick() const { return _tick; }               // 마지막으로 진행시킨 틱 번호
         std::uint64_t TotalDroppedTicks() const { return _totalDropped; } // Start 이후 버린 틱 누적
 
