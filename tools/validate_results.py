@@ -228,7 +228,19 @@ def summarize(games):
     return lines
 
 
+def use_utf8_output():
+    """출력을 UTF-8로 고정한다.
+
+    Windows에서 출력이 콘솔이 아니라 파이프(CI, 다른 스크립트)로 가면 파이썬은 시스템 코드 페이지
+    (GitHub 러너 = cp1252)로 인코딩해서 한글을 출력하다가 UnicodeEncodeError로 죽는다.
+    """
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(encoding="utf-8", errors="replace")
+
+
 def main():
+    use_utf8_output()
     parser = argparse.ArgumentParser(description="GameServer 결과 파일 정합성 검증")
     parser.add_argument("path", nargs="?", default="results/game_results.jsonl", help="결과 파일 경로")
     parser.add_argument("--last-run", action="store_true", help="마지막 서버 실행분만 검사")
