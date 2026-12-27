@@ -38,9 +38,12 @@ namespace GameServer{
     }
 
     Room::Room(std::uint64_t roomId, std::weak_ptr<RoomManager> manager, std::weak_ptr<Common::GlobalJobQueue> global,
-        Common::GlobalTimer& timer, GameRuleConfig ruleConfig, GameResultRecorderRef recorder, ILoggerRef logger)
+        Common::GlobalTimer& timer, GameRuleConfig ruleConfig, TickConfig tickConfig, GameResultRecorderRef recorder,
+        ILoggerRef logger)
         : JobQueue(std::move(global)), _roomId(roomId), _manager(std::move(manager)), _log(std::move(logger)),
-          _timer(timer), _recorder(std::move(recorder)), _rule(ruleConfig)
+          _timer(timer), _recorder(std::move(recorder)), _rule(ruleConfig), _tickConfig(tickConfig),
+          _fireIntervalTicks(tickConfig.TicksFor(FIRE_INTERVAL)), _maxRewindTicks(tickConfig.TicksFor(MAX_REWIND)),
+          _tickClock(tickConfig.tickRate, tickConfig.maxCatchUpSteps)
     {
     }
 
@@ -299,7 +302,7 @@ namespace GameServer{
         // 타이머 콜백은 타이머 스레드에서 실행된다 -> Room 상태는 건드리지 않고 Update를 Job으로 넣기만 한다.
         // Room은 weak_ptr로 잡아 타이머가 Room 수명을 늘리지 않게 한다.
         auto weak = std::weak_ptr(std::static_pointer_cast<Room>(shared_from_this()));
-        _tickTimerId = _timer.ScheduleRepeat(TICK_INTERVAL, [weak] {
+        _tickTimerId = _timer.ScheduleRepeat(_tickConfig.Interval(), [weak] {
             auto room = weak.lock();
             if (room == nullptr)
                 return;
@@ -314,7 +317,7 @@ namespace GameServer{
             room->DoAsync(&Room::Update);
         });
 
-        SERVER_LOG_INFOF(_log, "Tick started. room={}, rate={}Hz", _roomId, TICK_RATE);
+        SERVER_LOG_INFOF(_log, "Tick started. room={}, rate={}Hz", _roomId, _tickConfig.tickRate);
     }
 
     void Room::StopTick()
@@ -361,8 +364,8 @@ namespace GameServer{
         _tickStats.OnWake(now, advance.steps);
         if (const auto report = _tickStats.TryCollect(now, _tickClock.CurrentTick(), _tickClock.TotalDroppedTicks()))
         {
-            // 목표: steps ≈ TICK_RATE, max_steps 1~2, dropped 0.
-            // wakes가 TICK_RATE보다 적고 max_steps가 크면 깨우기가 늦거나(타이머 해상도) Job이 밀린 것
+            // 목표: steps ≈ tickRate, max_steps 1~2, dropped 0.
+            // wakes가 tickRate보다 적고 max_steps가 크면 깨우기가 늦거나(타이머 해상도) Job이 밀린 것
             SERVER_LOG_DEBUGF(_log,
                 "Tick stats. room={}, tick={}, steps={}, wakes={}, max_steps={}, max_wake_interval={}us, dropped={}, skipped={}",
                 _roomId, report->tick, report->steps, report->wakes, report->maxSteps,
@@ -462,11 +465,11 @@ namespace GameServer{
     {
         if (!attacker.CanAttack(tick))
             return; // 죽었거나 연사 간격 전
-        attacker.SetNextAttackTick(tick + FIRE_INTERVAL_TICKS);
+        attacker.SetNextAttackTick(tick + _fireIntervalTicks);
 
         // 랙 보상: 쏜 사람이 보던 틱으로 적 위치를 되감는다.
-        // 클라가 보낸 틱은 믿지 않고 [tick - MAX_REWIND_TICKS, tick] 범위로 자른다 (과거로 되감아 쏘기 방지)
-        const std::uint64_t oldest = tick > MAX_REWIND_TICKS ? tick - MAX_REWIND_TICKS : 0;
+        // 클라가 보낸 틱은 믿지 않고 [tick - _maxRewindTicks, tick] 범위로 자른다 (과거로 되감아 쏘기 방지)
+        const std::uint64_t oldest = tick > _maxRewindTicks ? tick - _maxRewindTicks : 0;
         const std::uint64_t rewindTick = std::clamp(static_cast<std::uint64_t>(input.viewTick), oldest, tick);
 
         const float yaw = NormalizeYaw(input.yaw);
@@ -491,8 +494,7 @@ namespace GameServer{
 
             if (killed)
             {
-                const auto respawnTicks =
-                    static_cast<std::uint64_t>(_rule.Config().respawnDelay.count()) * static_cast<std::uint64_t>(TICK_RATE);
+                const auto respawnTicks = _tickConfig.TicksFor(_rule.Config().respawnDelay);
                 target->Die(tick + respawnTicks);
                 target->AddDeath();
                 attacker.AddKill();

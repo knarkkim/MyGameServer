@@ -1,0 +1,24 @@
+{
+  // GameServer 실행 설정. 적지 않은 항목은 기본값(ServerConfig.h)을 쓴다. 모르는 키는 오류.
+  "network": {
+    "bindAddress": "127.0.0.1",
+    "port": 7777,
+    "iocpWorkerCount": 2,
+    "acceptCount": 16,
+    "maxUsers": 10000
+  },
+  "tick": {
+    "tickRate": 30,
+    "maxCatchUpSteps": 5
+  },
+  "game": {
+    "teamSize": 6,
+    "minPlayersToStart": 12,
+    "countdownSeconds": 3,
+    "matchSeconds": 180,
+    "targetKills": 50,
+    "respawnSeconds": 3
+  },
+  // 빈 문자열이면 결과를 기록하지 않는다
+  "gameResultPath": "results/game_results.jsonl"
+}

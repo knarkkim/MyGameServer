@@ -7,6 +7,7 @@
 #include "JobQueue.h"
 #include "Player.h"
 #include "PlayerInput.h"
+#include "ServerConfig.h"
 #include "TickStats.h"
 #include "Types.h"
 #include "User.h"
@@ -47,27 +48,23 @@ namespace GameServer {
     class Room : public Common::JobQueue
     {
     public:
-        // 게임 틱 (고정 스텝). Playing 동안 시뮬레이션은 항상 1/TICK_RATE초 단위로만 진행한다.
+        // 게임 틱 (고정 스텝)은 ServerConfig의 TickConfig로 받는다 (tickRate, maxCatchUpSteps).
+        // Playing 동안 시뮬레이션은 항상 1/tickRate초 단위로만 진행하고,
         // 깨어나는 시각이 늦거나 이르면 한 번에 도는 스텝 수(0, 1, 2 ...)로 맞춘다.
-        // TODO : ServerConfig로 이동
-        static constexpr int TICK_RATE = 30;
-        static constexpr auto TICK_INTERVAL = std::chrono::nanoseconds(1'000'000'000 / TICK_RATE); // 타이머 주기 33.3ms
-        // 한 번 깨어났을 때 따라잡는 최대 스텝 수 (약 166ms). 넘는 만큼은 버린다 (spiral of death 방지)
-        static constexpr int MAX_CATCH_UP_STEPS = 5;
 
         // 이동/전투 임시 규칙. TODO : 데이터 테이블 / 설정으로 이동
         static constexpr float ARENA_HALF_WIDTH = 30.0f;  // 맵: x [-30, 30]
         static constexpr float ARENA_HALF_HEIGHT = 20.0f; //     y [-20, 20]
         static constexpr int WEAPON_DAMAGE = 25;
-        static constexpr std::uint64_t FIRE_INTERVAL_TICKS = TICK_RATE / 5; // 0.2초
+        static constexpr auto FIRE_INTERVAL = std::chrono::milliseconds(200); // 연사 간격 (틱 수는 tickRate로 환산)
         static constexpr float WEAPON_RANGE = 50.0f;
         static constexpr float HIT_RADIUS = 0.5f;                           // 플레이어 판정 원 반지름
-        static constexpr std::uint64_t MAX_REWIND_TICKS = TICK_RATE / 5;    // 랙 보상 한도 0.2초
+        static constexpr auto MAX_REWIND = std::chrono::milliseconds(200);    // 랙 보상 한도 (틱 수는 tickRate로 환산)
         static constexpr std::size_t MAX_PENDING_ATTACKS = 64;              // 틱 사이에 쌓이는 공격 요청 상한
 
         // RoomManager가 만든다. 입장 결과와 상태 변화를 manager에게 보고한다
         Room(std::uint64_t roomId, std::weak_ptr<RoomManager> manager, std::weak_ptr<Common::GlobalJobQueue> global,
-            Common::GlobalTimer& timer, GameRuleConfig ruleConfig, GameResultRecorderRef recorder,
+            Common::GlobalTimer& timer, GameRuleConfig ruleConfig, TickConfig tickConfig, GameResultRecorderRef recorder,
             ServerCore::ILoggerRef logger);
 
         // 생성 후 바뀌지 않으므로 어느 스레드에서 읽어도 된다
@@ -99,7 +96,7 @@ namespace GameServer {
         // ---- 게임 틱 (Job 안에서만) ----
         void StartTick(); // Playing 진입 시
         void StopTick();  // Finished 진입 시
-        // 타이머가 TICK_INTERVAL마다 DoAsync로 넣는다.
+        // 타이머가 틱 주기(TickConfig::Interval)마다 DoAsync로 넣는다.
         // FixedTickClock이 알려 주는 만큼 SimulateTick을 0번 이상 돌린다
         void Update();
         // 고정 스텝 한 번. dt는 항상 _tickClock.DeltaSeconds(), tick은 이번에 시뮬레이션하는 틱 번호
@@ -152,6 +149,9 @@ namespace GameServer {
     
         std::unordered_map<std::uint64_t, PlayerRef> _players; // key: userId (= Player::GetId())
         GameRule _rule;                                         // 팀 배정, 점수, 승패 판정
+        const TickConfig _tickConfig;
+        const std::uint64_t _fireIntervalTicks; // FIRE_INTERVAL을 틱으로 환산
+        const std::uint64_t _maxRewindTicks;    // MAX_REWIND를 틱으로 환산
         std::optional<GameResult> _result;                    // Finished가 되면 채워진다
     
         GameState _state = GameState::Ready;
@@ -171,7 +171,7 @@ namespace GameServer {
         std::atomic<bool> _updateQueued{false}; // 타이머 스레드와 Room Job이 함께 보는 값 (atomic)
 
         // 고정 스텝 시간축. CurrentTick() = 이 방의 게임 시간, 클라와 주고받는 인게임 패킷의 기준
-        FixedTickClock _tickClock{TICK_RATE, MAX_CATCH_UP_STEPS};
+        FixedTickClock _tickClock;
         // 틱 통계 (1초마다 Debug 로그). OnSkipped만 타이머 스레드에서 호출
         TickStats _tickStats;
     };

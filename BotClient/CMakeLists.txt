@@ -25,3 +25,6 @@ target_link_libraries(BotClient PRIVATE NetRuntime Logging GameShared MetricsLib
 if(MSVC)
     target_compile_options(BotClient PRIVATE /W4)
 endif()
+
+# 상대 경로(config/, results/, logs/)는 작업 디렉터리 기준이다.
+set_target_properties(BotClient PROPERTIES VS_DEBUGGER_WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}")

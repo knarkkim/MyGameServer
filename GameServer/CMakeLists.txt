@@ -1,5 +1,6 @@
 add_executable(GameServer
     main.cpp
+    ServerConfig.cpp ServerConfig.h
     GameSession.cpp GameSession.h
     LoginManager.cpp LoginManager.h
     User.cpp User.h
@@ -16,8 +17,11 @@ add_executable(GameServer
     TimerResolution.h
     RoomManager.cpp RoomManager.h
 )
-target_link_libraries(GameServer PRIVATE NetRuntime Logging GameShared MetricsLib winmm) # winmm: timeBeginPeriod
+target_link_libraries(GameServer PRIVATE NetRuntime Logging GameShared MetricsLib nlohmann_json::nlohmann_json winmm) # winmm: timeBeginPeriod
 
 if(MSVC)
     target_compile_options(GameServer PRIVATE /W4)
 endif()
+
+# 상대 경로(config/, results/, logs/)는 작업 디렉터리 기준이다.
+set_target_properties(GameServer PROPERTIES VS_DEBUGGER_WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}")

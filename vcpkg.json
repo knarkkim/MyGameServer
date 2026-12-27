@@ -7,7 +7,8 @@
       "name": "prometheus-cpp",
       "default-features": false,
       "features": [ "pull" ]
-    }
+    },
+    "nlohmann-json"
   ],
   "builtin-baseline": "f9a174387693b140061a05e94d9f6592745c19d0"
 }

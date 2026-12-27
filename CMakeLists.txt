@@ -13,6 +13,10 @@ endif()
 
 option(IOCPSERVER_BUILD_TESTS "Build test projects" ON)
 
+# 여러 프로젝트가 함께 쓰는 vcpkg 패키지는 여기서 한 번 찾는다 (각 프로젝트는 target_link_libraries만)
+#   nlohmann_json : GameServer(ServerConfig), BotClient(설정 파일 예정)
+find_package(nlohmann_json CONFIG REQUIRED)
+
 add_subdirectory(CoreLib)
 add_subdirectory(Logging)
 add_subdirectory(NetRuntime)

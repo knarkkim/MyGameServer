@@ -4,26 +4,32 @@
 #include "PacketHandler.h"
 #include "PacketSerializer.h"
 #include "RoomManager.h"
+#include "ServerConfig.h"
 #include "Service.h"
 #include "SpdlogLogger.h"
 #include "TimeUtil.h"
 #include "TimerResolution.h"
 #include "GameSession.h"
 
-#include <algorithm>
-#include <cstdlib>
+#include <charconv>
+#include <filesystem>
 #include <iostream>
 #include <memory>
+#include <optional>
 #include <string>
+#include <string_view>
 
 using namespace ServerCore;
 
 namespace
 {
-constexpr ushort PORT = 7777;
-constexpr int WORKER_COUNT = 2;
-constexpr std::size_t MAX_USERS = 10000; // 동시 로그인 상한. TODO : ServerConfig로 이동
-constexpr const char* GAME_RESULT_PATH = "results/game_results.jsonl"; // 실행 위치 기준. TODO : ServerConfig로 이동
+constexpr const char* DEFAULT_CONFIG_PATH = "config/GameServer.json"; // 실행 위치 기준
+
+// NetAddress는 wide 문자열을 받는다. 주소는 IPv4(ASCII)만 허용하므로 그대로 넓힌다
+std::wstring ToWide(const std::string& ascii)
+{
+    return std::wstring(ascii.begin(), ascii.end());
+}
 
 using PacketHandlerRef = std::shared_ptr<const protocol::PacketHandler>;
 
@@ -75,9 +81,9 @@ PacketHandlerRef CreatePacketHandler(ILoggerRef logger)
 } // namespace
 
 namespace GameServer {
-    int Run(int minPlayersToStart)
+    int Run(const ServerConfig& config, ILoggerRef logger)
     {
-        ILoggerRef logger = std::make_shared<Logging::SpdlogLogger>("GameServer");
+        SERVER_LOG_INFOF(logger, "Server config: {}", Describe(config));
         PacketHandlerRef handler = CreatePacketHandler(logger);
 
         // 게임 틱(GlobalTimer) 정밀도를 위해 타이머 해상도를 1ms로. Run이 끝날 때 자동으로 되돌린다
@@ -87,31 +93,41 @@ namespace GameServer {
         else
             SERVER_LOG_WARNF(logger, "Timer resolution request failed ({}ms). Tick interval may jitter.", timerResolution.PeriodMs());
 
-        Common::IocpRuntime runtime(logger, WORKER_COUNT);
+        Common::IocpRuntime runtime(logger, config.network.iocpWorkerCount);
         if (!runtime.Start())
             return 1;
 
-        // 게임 결과 기록 (파일, 전용 스레드). 실패해도 서버는 뜨고 결과만 기록하지 않는다
-        auto recorder = std::make_shared<FileGameResultRecorder>(GAME_RESULT_PATH, logger);
-        if (!recorder->Start())
-            SERVER_LOG_WARNF(logger, "Game results will not be recorded");
+        // 게임 결과 기록 (파일, 전용 스레드). 경로가 비었으면 끄고, 열기에 실패해도 서버는 뜨고 결과만 기록하지 않는다
+        std::shared_ptr<FileGameResultRecorder> recorder;
+        if (!config.gameResultPath.empty())
+        {
+            recorder = std::make_shared<FileGameResultRecorder>(config.gameResultPath, logger);
+            if (!recorder->Start())
+            {
+                SERVER_LOG_WARNF(logger, "Game results will not be recorded");
+                recorder.reset();
+            }
+        }
+        else
+        {
+            SERVER_LOG_INFOF(logger, "Game result recording is off (gameResultPath is empty)");
+        }
 
         // 방은 RoomManager가 필요할 때 만든다 (자동 배정 시 빈자리가 없으면 새 방)
-        GameRuleConfig ruleConfig;              // 기본: 6:6, 3분, 목표 50킬
-        ruleConfig.minPlayersToStart = minPlayersToStart;
-        auto roomManager = std::make_shared<RoomManager>(runtime.Jobs(), runtime.Timer(), ruleConfig, recorder, logger);
-        auto loginManager = std::make_shared<LoginManager>(MAX_USERS);
+        auto roomManager = std::make_shared<RoomManager>(runtime.Jobs(), runtime.Timer(), config.game, config.tick,
+            recorder, logger);
+        auto loginManager = std::make_shared<LoginManager>(config.network.maxUsers);
 
         auto service = std::make_shared<ServerService>(
-            NetAddress(L"127.0.0.1", PORT), runtime.Core(),
+            NetAddress(ToWide(config.network.bindAddress), config.network.port), runtime.Core(),
             [logger, handler, roomManager, loginManager] {
                 return std::make_shared<GameSession>(logger, handler, roomManager, loginManager);
             },
-            ServerServiceOptions{.AcceptCount = 16}, logger);
+            ServerServiceOptions{.AcceptCount = config.network.acceptCount}, logger);
 
         if (service->Start())
         {
-            SERVER_LOG_INFOF(logger, "listening on 127.0.0.1:{} (Enter to quit)", PORT);
+            SERVER_LOG_INFOF(logger, "listening on {}:{} (Enter to quit)", config.network.bindAddress, config.network.port);
             std::string line;
             std::getline(std::cin, line);
         }
@@ -125,20 +141,102 @@ namespace GameServer {
         service.reset();
         runtime.Stop(); // Job 워커가 멈춘 뒤라 RoomManager / Room에 남은 Job은 실행되지 않는다
         roomManager.reset();
-        recorder->Stop(); // Room Job이 더 돌지 않으니 남은 기록을 다 쓰고 멈춘다
+        if (recorder)
+            recorder->Stop(); // Room Job이 더 돌지 않으니 남은 기록을 다 쓰고 멈춘다
 
         logger->Shutdown();
         return 0;
     }
 }
 
+namespace
+{
+constexpr const char* USAGE =
+    "usage: GameServer [--config=<path>] [--min-players=<n>]\n"
+    "  --config       설정 파일 (기본: config/GameServer.json, 작업 디렉터리 기준. 없으면 실행하지 않는다)\n"
+    "  --min-players  game.minPlayersToStart 덮어쓰기 (봇 몇 개로 테스트할 때)\n";
+
+struct CommandLine
+{
+    std::string configPath = DEFAULT_CONFIG_PATH;
+    std::optional<int> minPlayers;
+    bool help = false;
+    std::string error;
+};
+
+CommandLine ParseCommandLine(int argc, char* argv[])
+{
+    CommandLine cmd;
+    for (int i = 1; i < argc; ++i)
+    {
+        const std::string_view arg = argv[i];
+        if (arg == "--help" || arg == "-h")
+        {
+            cmd.help = true;
+        }
+        else if (arg.starts_with("--config="))
+        {
+            cmd.configPath = std::string(arg.substr(9));
+        }
+        else if (arg.starts_with("--min-players="))
+        {
+            const auto text = arg.substr(14);
+            int value = 0;
+            const auto [ptr, ec] = std::from_chars(text.data(), text.data() + text.size(), value);
+            if (ec != std::errc{} || ptr != text.data() + text.size() || value < 1)
+                cmd.error = "--min-players는 1 이상의 정수여야 합니다: " + std::string(text);
+            else
+                cmd.minPlayers = value;
+        }
+        else
+        {
+            cmd.error = "알 수 없는 인자: " + std::string(arg);
+        }
+
+        if (!cmd.error.empty())
+            break;
+    }
+    return cmd;
+}
+} // namespace
+
 // 프로그램 진입점은 반드시 전역 네임스페이스의 main이어야 한다
-// 사용법: GameServer [시작 최소 인원]   (기본 12. 봇 몇 개로 테스트할 때만 낮춘다)
 int main(int argc, char* argv[])
 {
-    int minPlayersToStart = GameServer::GameRuleConfig{}.minPlayersToStart;
-    if (argc > 1)
-        minPlayersToStart = (std::max)(1, std::atoi(argv[1]));
+    const CommandLine cmd = ParseCommandLine(argc, argv);
+    if (cmd.help || !cmd.error.empty())
+    {
+        if (!cmd.error.empty())
+            std::cerr << cmd.error << "\n";
+        std::cerr << USAGE;
+        return cmd.error.empty() ? 0 : 1;
+    }
 
-    return GameServer::Run(minPlayersToStart);
+    ILoggerRef logger = std::make_shared<Logging::SpdlogLogger>("GameServer");
+
+	// 설정 파일은 반드시 읽혀야 한다. 없으면 종료한다. 다만 옵션이 없는건 default값을 쓴다.
+    std::error_code ec;
+    const auto configPath = std::filesystem::absolute(cmd.configPath, ec);
+    auto loaded = GameServer::LoadServerConfig(cmd.configPath);
+    if (!loaded.config)
+    {
+        SERVER_LOG_ERRORF(logger, "{} (working directory: {})", loaded.error, std::filesystem::current_path(ec).string());
+        logger->Shutdown();
+        return 1;
+    }
+    GameServer::ServerConfig config = *loaded.config;
+    SERVER_LOG_INFOF(logger, "Server config loaded: {}", configPath.string());
+
+    if (cmd.minPlayers)
+    {
+        if (*cmd.minPlayers > config.game.MaxPlayers())
+        {
+            SERVER_LOG_ERRORF(logger, "--min-players={} exceeds max players {}", *cmd.minPlayers, config.game.MaxPlayers());
+            logger->Shutdown();
+            return 1;
+        }
+        config.game.minPlayersToStart = *cmd.minPlayers;
+    }
+
+    return GameServer::Run(config, logger);
 }
