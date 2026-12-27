@@ -1,0 +1,118 @@
+#   build-test : (push / PR) 구성 -> Debug 빌드 -> 단위 테스트 + 봇 스모크 테스트(Debug) -> Release 빌드 -> 배포물 아티팩트
+#                검증은 Debug로 한다: CoreLib의 ASSERT(Release에서는 사라짐)와 MSVC 디버그 힙/반복자 검사가 살아 있다.
+#                Release는 배포물을 만드는 용도. (성능 측정용 CI를 만들면 그쪽은 Release로 돌린다)
+#   release    : (v* 태그) build-test의 배포물을 zip으로 묶어 GitHub Release에 올린다
+#
+# 작업 디렉터리 규칙: 서버/봇은 저장소 루트에서 실행한다 (config/, results/, logs/가 작업 디렉터리 기준)
+name: GameServer
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# 같은 브랜치에 새 push가 오면 이전 실행은 취소
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-test:
+    # Visual Studio 2026이 깔린 Windows Server 2025 이미지 (CMakePresets의 "Visual Studio 18 2026" 생성기)
+    runs-on: windows-2025-vs2026
+    timeout-minutes: 60
+    env:
+      # vcpkg로 빌드한 패키지(protobuf, prometheus-cpp ...)를 캐시해 두 번째 실행부터 재빌드하지 않는다
+      VCPKG_DEFAULT_BINARY_CACHE: ${{ github.workspace }}\vcpkg-binary-cache
+
+    steps:
+      - uses: actions/checkout@v4
+
+      # CMakePresets의 toolchainFile이 C:/vcpkg를 가리킨다. 러너 이미지에도 vcpkg가 C:\vcpkg에 있다.
+      # vcpkg.json의 builtin-baseline 커밋이 러너의 vcpkg 저장소에 없을 수 있어 최신 이력을 받아 둔다
+      - name: Prepare vcpkg
+        shell: pwsh
+        run: |
+          git -C C:\vcpkg fetch --quiet origin
+          New-Item -ItemType Directory -Force -Path $env:VCPKG_DEFAULT_BINARY_CACHE | Out-Null
+
+      - name: Cache vcpkg binaries
+        uses: actions/cache@v4
+        with:
+          path: ${{ env.VCPKG_DEFAULT_BINARY_CACHE }}
+          key: vcpkg-x64-windows-static-md-${{ hashFiles('vcpkg.json') }}
+          restore-keys: vcpkg-x64-windows-static-md-
+
+      - name: Configure
+        run: cmake --preset windows-msvc
+
+      - name: Build (Debug)
+        run: cmake --build --preset debug --parallel
+
+      - name: Unit tests (Debug)
+        run: ctest --preset debug
+
+      # 서버를 띄우고 봇 24개(= 2판)로 처음부터 끝까지 돌린 뒤 결과 파일을 검증한다 (Debug: ASSERT / 디버그 힙 검사 포함)
+      - name: Smoke test (Debug)
+        shell: pwsh
+        run: ./tools/ci/smoke_test.ps1 -BuildConfig Debug -Bots 24
+
+      - name: Build (Release)
+        run: cmake --build --preset release --parallel
+
+      # 실패했을 때 원인을 볼 수 있게 로그와 결과를 남긴다
+      - name: Upload logs on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: logs-${{ github.run_id }}
+          path: |
+            logs/
+            results/
+          if-no-files-found: ignore
+
+      # 배포물: 실행 파일 + 설정 (작업 디렉터리 = 이 폴더 루트로 실행)
+      - name: Stage package
+        shell: pwsh
+        run: |
+          $out = "package/IocpServer"
+          New-Item -ItemType Directory -Force -Path "$out/config" | Out-Null
+          Copy-Item build/GameServer/Release/GameServer.exe $out
+          Copy-Item build/BotClient/Release/BotClient.exe $out
+          # 저장소에는 예시만 있다 (GameServer.json은 로컬 전용) -> 배포물에는 예시를 기본 설정으로 넣는다
+          Copy-Item config/GameServer.example.json "$out/config/GameServer.json"
+          Copy-Item tools/validate_results.py $out
+
+      - name: Upload package
+        uses: actions/upload-artifact@v4
+        with:
+          name: IocpServer-${{ github.sha }}
+          path: package/IocpServer
+          retention-days: 14
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build-test
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: IocpServer-${{ github.sha }}
+          path: IocpServer
+
+      - name: Zip
+        run: zip -r "IocpServer-${{ github.ref_name }}.zip" IocpServer
+
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: IocpServer-${{ github.ref_name }}.zip
+          generate_release_notes: true
+
+      # TODO (P7): AWS 배포 단계 (S3 업로드 / EC2·ECS 갱신)는 대상이 정해지면 추가

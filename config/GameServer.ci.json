@@ -1,0 +1,8 @@
+{
+  // CI 스모크 테스트용: 판을 짧게 (tools/ci/smoke_test.ps1)
+  "game": {
+    "matchSeconds": 60,
+    "targetKills": 20
+  },
+  "gameResultPath": "results/ci_game_results.jsonl"
+}
