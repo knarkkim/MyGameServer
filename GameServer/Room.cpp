@@ -345,15 +345,16 @@ namespace GameServer{
 
         const auto now = std::chrono::steady_clock::now();
 
+        // 틱 지연: 다음 틱(이번에 처리할 첫 틱)이 시작됐어야 할 시각과 지금의 차이.
+            // Advance가 틱을 버리면 epoch를 밀기 때문에 Advance 전에 계산한다
+        const auto dueAt = _tickClock.TimeOf(_tickClock.CurrentTick() + 1);
+
         // 목표 틱까지 고정 dt로 진행. 늦게 깨어나면 여러 번, 일찍 깨어나면 0번
         const auto advance = _tickClock.Advance(now);
 
         _instruments.stepsPerWake->Observe(static_cast<double>(advance.steps));
 
         if (advance.steps > 0) { // 일찍 깨어나 처리할 틱이 없으면 지연도 없다
-            // 틱 지연: 다음 틱(이번에 처리할 첫 틱)이 시작됐어야 할 시각과 지금의 차이.
-            // Advance가 틱을 버리면 epoch를 밀기 때문에 Advance 전에 계산한다
-            const auto dueAt = _tickClock.TimeOf(_tickClock.CurrentTick() + 1);
             _instruments.tickLag->Observe(std::chrono::duration<double>(now - dueAt).count());
         }
 
