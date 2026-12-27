@@ -52,6 +52,12 @@ namespace GameServer {
     {
         MetricsLib::ProfileSection update;       // Room::Update 한 번 (깨우기 한 번에 도는 스텝 전부 + 스냅샷)
         MetricsLib::ProfileSection simulateTick; // SimulateTick 한 번 (고정 스텝 하나). update 안에 포함된다
+
+        // SimulateTick 단계별 (모두 simulateTick 안에 포함된다)
+        MetricsLib::ProfileSection tickRespawn;        // 부활 처리 + NtfPlayerRespawn
+        MetricsLib::ProfileSection tickMovement;       // 이동 적용
+        MetricsLib::ProfileSection tickRecordPosition; // 랙 보상용 위치 기록
+        MetricsLib::ProfileSection tickAttack;         // 공격 판정 (히트스캔, 피해, NtfPlayerAttack, 종료 처리)
     };
 
     class Room : public Common::JobQueue

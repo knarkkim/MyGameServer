@@ -112,6 +112,10 @@ namespace GameServer {
         RoomInstruments roomInstruments{
             .update = metrics.Profiler().Section("room_update"),
             .simulateTick = metrics.Profiler().Section("room_simulate_tick"),
+            .tickRespawn = metrics.Profiler().Section("room_tick_respawn"),
+            .tickMovement = metrics.Profiler().Section("room_tick_movement"),
+            .tickRecordPosition = metrics.Profiler().Section("room_tick_record_position"),
+            .tickAttack = metrics.Profiler().Section("room_tick_attack"),
         };
 
         Common::IocpRuntime runtime(logger, config.network.iocpWorkerCount);

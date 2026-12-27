@@ -382,30 +382,44 @@ namespace GameServer{
 
         const float dt = _tickClock.DeltaSeconds(); // 항상 같다 -> 결과가 깨어나는 시각과 무관
 
-        // 1) 부활 시간이 된 플레이어 부활
-        ProcessRespawns(tick);
+        // 단계마다 { } 블록으로 감싸 구간을 잰다 (블록이 끝날 때 기록)
+
+        // 1) 부활 시간이 된 플레이어 부활 (NtfPlayerRespawn 전송 포함)
+        {
+            PROFILE_SCOPE(_instruments.tickRespawn);
+            ProcessRespawns(tick);
+        }
 
         // 2) 이동: 마지막으로 받은 이동 입력을 고정 dt로 적용 (서버가 위치를 계산)
-        for (auto& [playerId, player] : _players)
         {
-            if (player->IsAlive())
-                ApplyMovement(*player, dt);
+            PROFILE_SCOPE(_instruments.tickMovement);
+            for (auto& [playerId, player] : _players)
+            {
+                if (player->IsAlive())
+                    ApplyMovement(*player, dt);
+            }
         }
 
         // 3) 이 틱의 위치 기록 (랙 보상 되감기용)
-        for (auto& [playerId, player] : _players)
-            player->RecordPosition(tick);
-
-        // 4) 공격 판정. 판정 중 경기가 끝날 수 있다 (목표 킬)
-        auto attacks = std::move(_pendingAttacks);
-        _pendingAttacks.clear();
-        for (const auto& [userId, input] : attacks)
         {
-            if (_state != GameState::Playing)
-                break;
-            const auto it = _players.find(userId);
-            if (it != _players.end())
-                ProcessAttack(*it->second, input, tick);
+            PROFILE_SCOPE(_instruments.tickRecordPosition);
+            for (auto& [playerId, player] : _players)
+                player->RecordPosition(tick);
+        }
+
+        // 4) 공격 판정. 판정 중 경기가 끝날 수 있다 (목표 킬 -> 종료 처리 / 결과 기록까지 이 구간에 포함)
+        {
+            PROFILE_SCOPE(_instruments.tickAttack);
+            auto attacks = std::move(_pendingAttacks);
+            _pendingAttacks.clear();
+            for (const auto& [userId, input] : attacks)
+            {
+                if (_state != GameState::Playing)
+                    break;
+                const auto it = _players.find(userId);
+                if (it != _players.end())
+                    ProcessAttack(*it->second, input, tick);
+            }
         }
 
         // TODO : 입력을 tick 단위로 버퍼링(client_tick 기준 적용), 충돌/지형
