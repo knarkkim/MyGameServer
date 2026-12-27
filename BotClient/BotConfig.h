@@ -30,6 +30,7 @@ struct BotConfig
     std::uint16_t port = 7777;
     int workerCount = 2;
     std::uint64_t accountIdBase = 10000; // 봇 계정 = base + 봇 번호
+    int spawnRate = 0;                   // 초당 접속을 시작하는 봇 수. 0이면 한꺼번에
 
     BotTimeouts timeouts;
     Seconds runTimeout{0}; // 전체 실행 기한. 0이면 단계 기한의 합 + 여유

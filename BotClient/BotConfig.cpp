@@ -60,6 +60,8 @@ const std::vector<Option>& Options()
         NumberOption<int>("workers", "IOCP worker threads", [](BotConfig& c) -> int& { return c.workerCount; }, 1, 64),
         NumberOption<std::uint64_t>("account-base", "account id base (account = base + bot id)",
             [](BotConfig& c) -> std::uint64_t& { return c.accountIdBase; }, 0, std::numeric_limits<std::uint64_t>::max() / 2),
+        NumberOption<int>("spawn-rate", "bots started per second (0 = all at once)",
+            [](BotConfig& c) -> int& { return c.spawnRate; }, 0, 100000),
 
         SecondsOption("connect-timeout", "seconds to connect", [](BotConfig& c) -> Seconds& { return c.timeouts.connect; }, 1),
         SecondsOption("login-timeout", "seconds to wait for ResLogIn", [](BotConfig& c) -> Seconds& { return c.timeouts.login; }, 1),

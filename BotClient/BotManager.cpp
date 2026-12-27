@@ -30,33 +30,48 @@ int BotManager::Start()
     const auto& config = *_env.config;
     const NetAddress serverAddress(std::wstring(config.host.begin(), config.host.end()), config.port);
 
+    using Clock = std::chrono::steady_clock;
+    const auto startedAt = Clock::now();
+    if (config.spawnRate > 0)
+        SERVER_LOG_INFOF(_env.logger, "spawning {} bots at {}/s", config.botCount, config.spawnRate);
+
     for (int i = 0; i < config.botCount; ++i)
     {
-        const int botId = i + 1;
-        auto context = std::make_shared<BotContext>(_env, botId);
+        // i번째 봇의 시작 시각 = startedAt + i / spawnRate 초.
+        // 매번 시작 시각 기준으로 계산하므로 sleep이 늦게 깨어나도 오차가 쌓이지 않는다 (늦으면 그만큼 몰아서 시작)
+        if (config.spawnRate > 0)
+            std::this_thread::sleep_until(startedAt + std::chrono::nanoseconds(std::chrono::seconds(i)) / config.spawnRate);
 
-        // ClientService 하나가 세션(연결) 하나를 만든다 -> 봇 하나당 하나
-        auto service = std::make_shared<ClientService>(
-            serverAddress, _runtime.Core(),
-            [weak = std::weak_ptr(context), log = _env.logger, router = _router] {
-                return std::make_shared<BotSession>(weak, log, router);
-            },
-            1, _env.logger);
-
-        if (!service->Start())
-        {
-            // 시작조차 못 한 봇도 결과에 남긴다
-            SERVER_LOG_ERRORF(_env.logger, "[Bot {}] start failed", botId);
-            _env.results->Report(BotResult{botId, BotOutcome::Failed, BotState::Connecting, "service start failed", {}});
-            continue;
-        }
-
-        context->Start();
-        _bots.push_back(BotEntry{std::move(context), std::move(service)});
+        StartBot(i + 1, serverAddress);
     }
 
-    SERVER_LOG_INFOF(_env.logger, "BotManager started. bots={}/{}", _bots.size(), config.botCount);
+    const auto elapsed = std::chrono::duration<double>(Clock::now() - startedAt).count();
+    SERVER_LOG_INFOF(_env.logger, "BotManager started. bots={}/{}, spawn={:.1f}s", _bots.size(), config.botCount, elapsed);
     return static_cast<int>(_bots.size());
+}
+
+void BotManager::StartBot(int botId, const NetAddress& serverAddress)
+{
+    auto context = std::make_shared<BotContext>(_env, botId);
+
+    // ClientService 하나가 세션(연결) 하나를 만든다 -> 봇 하나당 하나
+    auto service = std::make_shared<ClientService>(
+        serverAddress, _runtime.Core(),
+        [weak = std::weak_ptr(context), log = _env.logger, router = _router] {
+            return std::make_shared<BotSession>(weak, log, router);
+        },
+        1, _env.logger);
+
+    if (!service->Start())
+    {
+        // 시작조차 못 한 봇도 결과에 남긴다
+        SERVER_LOG_ERRORF(_env.logger, "[Bot {}] start failed", botId);
+        _env.results->Report(BotResult{botId, BotOutcome::Failed, BotState::Connecting, "service start failed", {}});
+        return;
+    }
+
+    context->Start();
+    _bots.push_back(BotEntry{std::move(context), std::move(service)});
 }
 
 bool BotManager::WaitForCompletion(std::chrono::milliseconds timeout)
