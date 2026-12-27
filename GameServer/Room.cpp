@@ -312,6 +312,7 @@ namespace GameServer{
             if (room->_updateQueued.exchange(true))
             {
                 room->_tickStats.OnSkipped();
+                room->_instruments.timerSkipped->Increment(); // gameserver_tick_timer_skipped_total
                 return;
             }
             room->DoAsync(&Room::Update);
@@ -333,7 +334,7 @@ namespace GameServer{
 
     void Room::Update()
     {
-        PROFILE_SCOPE(_instruments.update); // profile_section_seconds{section="room_update"}
+        PROFILE_SCOPE(_instruments.update);
 
         // 다음 깨우기부터 다시 넣을 수 있게 먼저 내린다
         _updateQueued.store(false);
@@ -346,6 +347,7 @@ namespace GameServer{
 
         // 목표 틱까지 고정 dt로 진행. 늦게 깨어나면 여러 번, 일찍 깨어나면 0번
         const auto advance = _tickClock.Advance(now);
+        _instruments.stepsPerWake->Observe(static_cast<double>(advance.steps)); // gameserver_tick_steps_per_wake
         for (int i = 0; i < advance.steps; ++i)
         {
             SimulateTick(advance.firstTick + static_cast<std::uint64_t>(i));
@@ -355,6 +357,7 @@ namespace GameServer{
 
         if (advance.droppedTicks > 0)
         {
+            _instruments.droppedTicks->Increment(static_cast<double>(advance.droppedTicks)); // gameserver_tick_dropped_total
             SERVER_LOG_WARNF(_log, "Tick overrun. room={}, dropped={} ticks, tick={}", _roomId, advance.droppedTicks,
                 _tickClock.CurrentTick());
         }
@@ -378,7 +381,7 @@ namespace GameServer{
 
     void Room::SimulateTick(std::uint64_t tick)
     {
-        PROFILE_SCOPE(_instruments.simulateTick); // profile_section_seconds{section="room_simulate_tick"}
+        PROFILE_SCOPE(_instruments.simulateTick);
 
         const float dt = _tickClock.DeltaSeconds(); // 항상 같다 -> 결과가 깨어나는 시각과 무관
 
@@ -573,6 +576,7 @@ namespace GameServer{
 
     void Room::BroadcastSnapshot()
     {
+        PROFILE_SCOPE(_instruments.tickBroadcastSnapshot);
         protocol::NtfWorldSnapshot ntf;
         ntf.set_server_tick(static_cast<std::uint32_t>(_tickClock.CurrentTick()));
         for (const auto& [playerId, player] : _players)
