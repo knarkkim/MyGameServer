@@ -10,6 +10,7 @@
 #include "TimeUtil.h"
 #include "TimerResolution.h"
 #include "GameSession.h"
+#include "MetricsRuntime.h"
 
 #include <charconv>
 #include <filesystem>
@@ -93,6 +94,20 @@ namespace GameServer {
         else
             SERVER_LOG_WARNF(logger, "Timer resolution request failed ({}ms). Tick interval may jitter.", timerResolution.PeriodMs());
 
+        // Metrics / Profiling 엔드포인트. 열지 못해도 서버는 뜨고 측정만 꺼진다
+        MetricsLib::MetricsRuntime metrics;
+        if (!metrics.Start({.mode = config.metrics.mode,
+                .bindAddress = config.metrics.bindAddress,
+                .constantLabels = {{"service", "gameserver"}}}))
+        {
+            SERVER_LOG_WARNF(logger, "Metrics disabled: {}", metrics.LastError());
+        }
+        else if (metrics.GetMode() != MetricsLib::Mode::Off)
+        {
+            SERVER_LOG_INFOF(logger, "Metrics endpoint: http://{}/metrics (mode={})", config.metrics.bindAddress,
+                MetricsLib::ToString(metrics.GetMode()));
+        }
+
         Common::IocpRuntime runtime(logger, config.network.iocpWorkerCount);
         if (!runtime.Start())
             return 1;
@@ -143,6 +158,8 @@ namespace GameServer {
         roomManager.reset();
         if (recorder)
             recorder->Stop(); // Room Job이 더 돌지 않으니 남은 기록을 다 쓰고 멈춘다
+
+        metrics.Stop(); // 엔드포인트를 닫는다 (남은 핸들은 계속 써도 안전)
 
         logger->Shutdown();
         return 0;
