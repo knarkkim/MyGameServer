@@ -2,6 +2,7 @@
 
 #include "CoreMacro.h"
 #include "GlobalJobQueue.h"
+#include "IMetrics.h"
 
 #include <exception>
 
@@ -30,7 +31,7 @@ void JobQueue::Push(JobRef job)
     }
 }
 
-void JobQueue::Execute(Clock::time_point deadline, const ILoggerRef& logger)
+void JobQueue::Execute(Clock::time_point deadline, const ILoggerRef& logger, MetricsLib::IHistogram* jobWait)
 {
     for (;;)
     {
@@ -40,6 +41,10 @@ void JobQueue::Execute(Clock::time_point deadline, const ILoggerRef& logger)
             job = std::move(_jobs.front());
             _jobs.pop();
         }
+
+        // 대기 시간: Push(EnqueuedAt) -> 실행 시작. 계측이 꺼져 있으면 시계를 읽지 않는다
+        if (jobWait != nullptr)
+            jobWait->Observe(std::chrono::duration<double>(Clock::now() - job->EnqueuedAt()).count());
 
         try
         {

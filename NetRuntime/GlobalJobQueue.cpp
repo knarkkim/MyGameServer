@@ -16,6 +16,15 @@ GlobalJobQueue::~GlobalJobQueue()
     Stop();
 }
 
+void GlobalJobQueue::SetJobWaitHistogram(MetricsLib::HistogramRef histogram)
+{
+    std::lock_guard guard(_lock);
+    ASSERT(!_running && "SetJobWaitHistogram must be called before Start");
+    if (_running)
+        return; // 워커가 이미 읽고 있다
+    _jobWait = std::move(histogram);
+}
+
 bool GlobalJobQueue::Start()
 {
     {
@@ -79,7 +88,7 @@ void GlobalJobQueue::WorkerLoop()
             _queues.pop_front();
         }
 
-        jobQueue->Execute(Clock::now() + _timeSlice, _logger);
+        jobQueue->Execute(Clock::now() + _timeSlice, _logger, _jobWait.get());
     }
 }
 } // namespace Common

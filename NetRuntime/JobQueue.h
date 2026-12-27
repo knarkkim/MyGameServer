@@ -12,6 +12,11 @@
 #include <type_traits>
 #include <utility>
 
+namespace MetricsLib
+{
+class IHistogram;
+}
+
 namespace Common
 {
 class GlobalJobQueue;
@@ -67,7 +72,8 @@ private:
     friend class GlobalJobQueue;
 
     // deadline까지 Job을 실행한다. 다 비우면 반환, 시간이 다 됐는데 남아 있으면 GlobalJobQueue에 재등록한다.
-    void Execute(Clock::time_point deadline, const ServerCore::ILoggerRef& logger);
+    // jobWait가 있으면 Job마다 대기 시간(Push -> 실행 시작, 초)을 기록한다
+    void Execute(Clock::time_point deadline, const ServerCore::ILoggerRef& logger, MetricsLib::IHistogram* jobWait);
 
     std::weak_ptr<GlobalJobQueue> _global;
 

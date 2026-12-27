@@ -7,7 +7,8 @@ add_library(NetRuntime STATIC
 )
 
 target_include_directories(NetRuntime PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
-target_link_libraries(NetRuntime PUBLIC CoreLib)
+# MetricsLib: 계측 인터페이스(IMetrics)만 쓴다. 핸들은 사용하는 쪽(main)이 만들어 넘긴다
+target_link_libraries(NetRuntime PUBLIC CoreLib MetricsLib)
 
 if(MSVC)
     target_compile_options(NetRuntime PRIVATE /W4)

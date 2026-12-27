@@ -148,6 +148,12 @@ namespace GameServer {
         };
 
         Common::IocpRuntime runtime(logger, config.network.iocpWorkerCount);
+
+        // Job 대기 시간 (Push -> 실행 시작). Job 워커가 밀리면 커진다. 50us ~ 약 1.6s
+        // Start 전에 넘긴다 (워커가 뜬 뒤에는 바꾸지 않는다)
+        runtime.Jobs()->SetJobWaitHistogram(metrics.Metrics().Histogram("gameserver_job_wait_seconds",
+            "Delay from JobQueue::Push to the job starting to run", MetricsLib::ExponentialBuckets(0.00005, 2.0, 16)));
+
         if (!runtime.Start())
             return 1;
 
