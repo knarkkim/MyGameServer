@@ -31,7 +31,8 @@ void JobQueue::Push(JobRef job)
     }
 }
 
-void JobQueue::Execute(Clock::time_point deadline, const ILoggerRef& logger, MetricsLib::IHistogram* jobWait)
+void JobQueue::Execute(Clock::time_point deadline, const ILoggerRef& logger, MetricsLib::IHistogram* jobWait,
+    MetricsLib::IHistogram* jobExecute)
 {
     for (;;)
     {
@@ -43,8 +44,10 @@ void JobQueue::Execute(Clock::time_point deadline, const ILoggerRef& logger, Met
         }
 
         // 대기 시간: Push(EnqueuedAt) -> 실행 시작. 계측이 꺼져 있으면 시계를 읽지 않는다
+        const bool timed = jobWait != nullptr || jobExecute != nullptr;
+        const Clock::time_point startedAt = timed ? Clock::now() : Clock::time_point{};
         if (jobWait != nullptr)
-            jobWait->Observe(std::chrono::duration<double>(Clock::now() - job->EnqueuedAt()).count());
+            jobWait->Observe(std::chrono::duration<double>(startedAt - job->EnqueuedAt()).count());
 
         try
         {
@@ -58,6 +61,10 @@ void JobQueue::Execute(Clock::time_point deadline, const ILoggerRef& logger, Met
         {
             SERVER_LOG_ERRORF(logger, "Job unknown exception.");
         }
+
+        // 실행 시간: 합계(_sum)를 초당 비율로 보면 워커가 바빴던 시간이 된다
+        if (jobExecute != nullptr)
+            jobExecute->Observe(std::chrono::duration<double>(Clock::now() - startedAt).count());
 
         // 마지막 Job이었다 -> 실행 권한 반납. 이후 Push가 오면 그쪽이 다시 등록한다.
         if (_jobCount.fetch_sub(1) == 1)

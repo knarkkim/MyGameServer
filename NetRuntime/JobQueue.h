@@ -73,7 +73,9 @@ private:
 
     // deadline까지 Job을 실행한다. 다 비우면 반환, 시간이 다 됐는데 남아 있으면 GlobalJobQueue에 재등록한다.
     // jobWait가 있으면 Job마다 대기 시간(Push -> 실행 시작, 초)을 기록한다
-    void Execute(Clock::time_point deadline, const ServerCore::ILoggerRef& logger, MetricsLib::IHistogram* jobWait);
+    // jobWait: Push -> 실행 시작, jobExecute: Job 1개 실행 시간. nullptr이면 기록하지 않는다
+    void Execute(Clock::time_point deadline, const ServerCore::ILoggerRef& logger, MetricsLib::IHistogram* jobWait,
+        MetricsLib::IHistogram* jobExecute);
 
     std::weak_ptr<GlobalJobQueue> _global;
 

@@ -154,6 +154,12 @@ namespace GameServer {
         runtime.Jobs()->SetJobWaitHistogram(metrics.Metrics().Histogram("gameserver_job_wait_seconds",
             "Delay from JobQueue::Push to the job starting to run", MetricsLib::ExponentialBuckets(0.00005, 2.0, 16)));
 
+        // Job 1개 실행 시간. rate(_sum) = 워커가 일한 초/초, rate(_count) = 초당 Job 수. 1us ~ 약 0.5s
+        runtime.Jobs()->SetJobExecuteHistogram(metrics.Metrics().Histogram("gameserver_job_execute_seconds",
+            "Time spent running one job", MetricsLib::ExponentialBuckets(0.000001, 2.0, 20)));
+        // 점유율 = rate(_sum) / 워커 수
+        metrics.Metrics().Gauge("gameserver_job_workers", "Job worker threads")->Set(runtime.Jobs()->WorkerCount());
+
         if (!runtime.Start())
             return 1;
 

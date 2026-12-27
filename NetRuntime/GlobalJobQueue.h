@@ -30,6 +30,10 @@ public:
     // Job 대기 시간(Push -> 실행 시작, 초) 히스토그램. Start 전에만 호출한다 (워커가 lock 없이 읽는다).
     // 넘기지 않으면 기록하지 않는다 (BotClient 등)
     void SetJobWaitHistogram(MetricsLib::HistogramRef histogram);
+    // Job 1개 실행 시간(초) 히스토그램. 규칙은 SetJobWaitHistogram과 같다
+    void SetJobExecuteHistogram(MetricsLib::HistogramRef histogram);
+
+    int WorkerCount() const { return _workerCount; }
 
     bool Start();
     void Stop(); // 대기 중인 JobQueue는 버린다(남은 Job 미실행). 여러 번 호출해도 안전하다.
@@ -52,7 +56,8 @@ private:
     bool _running = false;
     bool _stopping = false;
 
-    MetricsLib::HistogramRef _jobWait; // 비어 있으면 기록하지 않는다
+    MetricsLib::HistogramRef _jobWait;    // 비어 있으면 기록하지 않는다
+    MetricsLib::HistogramRef _jobExecute; // 비어 있으면 기록하지 않는다
 };
 
 using GlobalJobQueueRef = std::shared_ptr<GlobalJobQueue>;
