@@ -16,8 +16,6 @@ namespace GameServer {
     void  GameSession::OnConnected()
     {
         SERVER_LOG_INFOF(_log, "connected    session={}", GetSessionId());
-
-        // User는 로그인(ReqLogIn)에 성공했을 때 만든다
     }
 
     void GameSession::OnDisconnected()

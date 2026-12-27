@@ -22,7 +22,7 @@ namespace
 {
 constexpr ushort PORT = 7777;
 constexpr int WORKER_COUNT = 2;
-constexpr std::size_t MAX_USERS = 1000; // 동시 로그인 상한. TODO : ServerConfig로 이동
+constexpr std::size_t MAX_USERS = 10000; // 동시 로그인 상한. TODO : ServerConfig로 이동
 constexpr const char* GAME_RESULT_PATH = "results/game_results.jsonl"; // 실행 위치 기준. TODO : ServerConfig로 이동
 
 using PacketHandlerRef = std::shared_ptr<const protocol::PacketHandler>;

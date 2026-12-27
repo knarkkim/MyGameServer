@@ -2,7 +2,12 @@
   "name": "iocpserver",
   "version-string": "0.1.0",
   "dependencies": [
-    "protobuf"
+    "protobuf",
+    {
+      "name": "prometheus-cpp",
+      "default-features": false,
+      "features": [ "pull" ]
+    }
   ],
   "builtin-baseline": "f9a174387693b140061a05e94d9f6592745c19d0"
 }

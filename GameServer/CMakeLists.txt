@@ -16,7 +16,7 @@ add_executable(GameServer
     TimerResolution.h
     RoomManager.cpp RoomManager.h
 )
-target_link_libraries(GameServer PRIVATE NetRuntime Logging GameShared winmm) # winmm: timeBeginPeriod
+target_link_libraries(GameServer PRIVATE NetRuntime Logging GameShared MetricsLib winmm) # winmm: timeBeginPeriod
 
 if(MSVC)
     target_compile_options(GameServer PRIVATE /W4)

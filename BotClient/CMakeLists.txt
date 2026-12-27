@@ -20,7 +20,7 @@ add_executable(BotClient
     Modules/CombatModule.cpp Modules/CombatModule.h
 )
 target_include_directories(BotClient PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
-target_link_libraries(BotClient PRIVATE NetRuntime Logging GameShared)
+target_link_libraries(BotClient PRIVATE NetRuntime Logging GameShared MetricsLib)
 
 if(MSVC)
     target_compile_options(BotClient PRIVATE /W4)
