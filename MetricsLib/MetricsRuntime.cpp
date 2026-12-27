@@ -107,11 +107,11 @@ namespace MetricsLib
             auto exposer = std::make_unique<prometheus::Exposer>(config.bindAddress); // 포트를 못 열면 예외
             exposer->RegisterCollectable(registry);
 
-            if (config.mode == Mode::Metrics)
-            {
-                _impl->metrics = std::make_unique<PrometheusMetrics>(registry, config.constantLabels);
-            }
-            else
+            // Metrics는 두 모드 모두에서 켠다. Profiling은 그 위에 구간 측정을 더한다
+            // (분석할 때 틱 지연 / 대기 시간 같은 증상과 구간 비용을 같은 시간 축에서 보기 위해)
+            _impl->metrics = std::make_unique<PrometheusMetrics>(registry, config.constantLabels);
+
+            if (config.mode == Mode::Profiling)
             {
                 auto buckets = config.profileBuckets.empty() ? ExponentialBuckets(1e-6, 2.0, 21) // 1us ~ 약 1s
                                                              : config.profileBuckets;

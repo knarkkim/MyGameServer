@@ -1,6 +1,7 @@
 #pragma once
 
 #include "GameRule.h"
+#include "MetricsRuntime.h"
 
 #include <chrono>
 #include <cstddef>
@@ -47,11 +48,19 @@ namespace GameServer
         }
     };
 
+    // Metrics / Profiling (MetricsLib). 켜면 bindAddress에서 /metrics를 연다 -> Prometheus가 긁어 간다
+    struct MetricsSettings
+    {
+        MetricsLib::Mode mode = MetricsLib::Mode::Off; // "off" / "metrics" / "profiling"(= metrics + 구간 측정)
+        std::string bindAddress = "127.0.0.1:9100";   // host:port
+    };
+
     struct ServerConfig
     {
         NetworkConfig network;
         TickConfig tick;
         GameRuleConfig game;
+        MetricsSettings metrics;
         std::string gameResultPath = "results/game_results.jsonl"; // 실행 위치 기준. 빈 문자열이면 기록하지 않는다
     };
 

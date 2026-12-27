@@ -168,6 +168,22 @@ namespace GameServer
             reader.Seconds(*section, "game", "respawnSeconds", out.respawnDelay, 0, 3600);
         }
 
+        void ReadMetrics(Reader& reader, const Json& root, MetricsSettings& out)
+        {
+            const Json* section = reader.Section(root, "metrics");
+            if (section == nullptr || !reader.Object(*section, "metrics", {"mode", "bindAddress"}))
+                return;
+
+            std::string mode = MetricsLib::ToString(out.mode);
+            reader.String(*section, "metrics", "mode", mode);
+            if (!reader.Failed() && !MetricsLib::TryParseMode(mode, out.mode))
+                reader.Fail("metrics.mode", std::format("off / metrics / profiling 중 하나여야 합니다 (값: {})", mode));
+
+            reader.String(*section, "metrics", "bindAddress", out.bindAddress);
+            if (!reader.Failed() && out.bindAddress.find(':') == std::string::npos)
+                reader.Fail("metrics.bindAddress", std::format("host:port 형식이어야 합니다 (값: {})", out.bindAddress));
+        }
+
         // 섹션끼리 얽힌 조건
         void Validate(Reader& reader, const ServerConfig& config)
         {
@@ -199,11 +215,12 @@ namespace GameServer
 
         ServerConfig config;
         Reader reader;
-        if (reader.Object(root, "", {"network", "tick", "game", "gameResultPath"}))
+        if (reader.Object(root, "", {"network", "tick", "game", "metrics", "gameResultPath"}))
         {
             ReadNetwork(reader, root, config.network);
             ReadTick(reader, root, config.tick);
             ReadGame(reader, root, config.game);
+            ReadMetrics(reader, root, config.metrics);
             reader.String(root, "", "gameResultPath", config.gameResultPath);
             if (!reader.Failed())
                 Validate(reader, config);
@@ -218,11 +235,11 @@ namespace GameServer
     {
         return std::format(
             "network(bind={}:{}, iocpWorkers={}, accepts={}, maxUsers={}) tick({}Hz, catchUp={}) "
-            "game(team={}, minPlayers={}, countdown={}s, match={}s, targetKills={}, respawn={}s) results={}",
+            "game(team={}, minPlayers={}, countdown={}s, match={}s, targetKills={}, respawn={}s) metrics({}, {}) results={}",
             config.network.bindAddress, config.network.port, config.network.iocpWorkerCount, config.network.acceptCount,
             config.network.maxUsers, config.tick.tickRate, config.tick.maxCatchUpSteps, config.game.teamSize,
             config.game.minPlayersToStart, config.game.countdownTime.count(), config.game.matchTime.count(),
-            config.game.targetKills, config.game.respawnDelay.count(),
-            config.gameResultPath.empty() ? "(off)" : config.gameResultPath);
+            config.game.targetKills, config.game.respawnDelay.count(), MetricsLib::ToString(config.metrics.mode),
+            config.metrics.bindAddress, config.gameResultPath.empty() ? "(off)" : config.gameResultPath);
     }
 }

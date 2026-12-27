@@ -10,8 +10,8 @@
 //   Metrics   : 운영 지표. 항상 켜 둘 수 있을 만큼 가볍게, 수가 적게.
 //   Profiling : 병목 분석. 핫패스 구간마다 시계를 두 번 읽고 히스토그램에 넣는다 -> 측정할 때만 켠다.
 //
-// 두 모드는 동시에 켜지지 않는다 (MetricsRuntime의 Mode). Profiling 모드가 아니면 구간 핸들이 비어 있어
-// PROFILE_SCOPE는 시계도 읽지 않는다. METRICSLIB_DISABLE_PROFILING을 정의하면 매크로 자체가 사라진다.
+// Profiling 모드는 Metrics 위에 구간 측정을 더한 것이다 (MetricsRuntime의 Mode). Profiling 모드가 아니면
+// 구간 핸들이 비어 있어 PROFILE_SCOPE는 시계도 읽지 않는다. METRICSLIB_DISABLE_PROFILING을 정의하면 매크로 자체가 사라진다.
 //
 // 사용 예
 //   // 시작 시 한 번 (멤버나 static으로 보관)

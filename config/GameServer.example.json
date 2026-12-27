@@ -19,6 +19,11 @@
     "targetKills": 50,
     "respawnSeconds": 3
   },
+  // off / metrics / profiling(= metrics + 구간 측정). 켜면 http://<bindAddress>/metrics
+  "metrics": {
+    "mode": "off",
+    "bindAddress": "127.0.0.1:9100"
+  },
   // 빈 문자열이면 결과를 기록하지 않는다
   "gameResultPath": "results/game_results.jsonl"
 }

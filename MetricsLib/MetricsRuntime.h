@@ -8,11 +8,14 @@
 #include <string_view>
 #include <vector>
 
-// MetricsLib의 진입점. 프로세스에 하나 만들고, 모드에 따라 Metrics 또는 Profiling 중 하나만 켠다.
+// MetricsLib의 진입점. 프로세스에 하나 만들고, 모드로 측정 범위를 고른다. 모드는 누적된다.
 //
 //   Off       : 둘 다 Null. HTTP 엔드포인트도 열지 않는다.
-//   Metrics   : Metrics()가 실제 구현, Profiler()는 Null
-//   Profiling : Profiler()가 실제 구현, Metrics()는 Null
+//   Metrics   : Metrics()가 실제 구현, Profiler()는 Null              (운영: 항상 켜 둘 수 있는 가벼운 지표)
+//   Profiling : Metrics()와 Profiler() 모두 실제 구현 (= Metrics + 구간 측정)  (분석할 때만)
+//
+// Profiling 결과에는 Metrics 기록 비용도 함께 들어 있다 (Metrics는 가벼워서 영향이 작다).
+// 계측 비용을 비교할 때는 같은 조건으로 Off / Metrics / Profiling을 각각 돌린다.
 //
 // 켜지면 bindAddress에서 /metrics HTTP 엔드포인트를 연다 -> Prometheus가 주기적으로 긁어 간다(pull) -> Grafana.
 // HTTP 처리는 prometheus-cpp(civetweb)의 자체 스레드에서 돈다. 게임 스레드(IOCP / Job)를 쓰지 않는다.
