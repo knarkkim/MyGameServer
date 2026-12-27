@@ -31,18 +31,25 @@ jobs:
       VCPKG_DEFAULT_BINARY_CACHE: ${{ github.workspace }}\vcpkg-binary-cache
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
 
       # CMakePresets의 toolchainFile이 C:/vcpkg를 가리킨다. 러너 이미지에도 vcpkg가 C:\vcpkg에 있다.
-      # vcpkg.json의 builtin-baseline 커밋이 러너의 vcpkg 저장소에 없을 수 있어 최신 이력을 받아 둔다
+      # 러너의 vcpkg는 이미지를 만든 시점의 버전이라, vcpkg.json의 builtin-baseline보다 오래됐을 수 있다.
+      # 그러면 "no version database entry for <패키지> at <버전>"으로 실패한다
+      # (baseline은 새 버전을 가리키는데, 로컬 versions/ 데이터베이스에는 그 버전이 없음).
+      # -> vcpkg 저장소를 baseline 커밋으로 맞추고, 그 커밋의 vcpkg 도구를 다시 받는다 (로컬과 같은 포트 버전으로 빌드)
       - name: Prepare vcpkg
         shell: pwsh
         run: |
+          $baseline = (Get-Content vcpkg.json -Raw | ConvertFrom-Json).'builtin-baseline'
+          Write-Host "vcpkg baseline: $baseline"
           git -C C:\vcpkg fetch --quiet origin
+          git -C C:\vcpkg checkout --quiet --force $baseline
+          C:\vcpkg\bootstrap-vcpkg.bat -disableMetrics
           New-Item -ItemType Directory -Force -Path $env:VCPKG_DEFAULT_BINARY_CACHE | Out-Null
 
       - name: Cache vcpkg binaries
-        uses: actions/cache@v4
+        uses: actions/cache@v5
         with:
           path: ${{ env.VCPKG_DEFAULT_BINARY_CACHE }}
           key: vcpkg-x64-windows-static-md-${{ hashFiles('vcpkg.json') }}
@@ -68,7 +75,7 @@ jobs:
       # 실패했을 때 원인을 볼 수 있게 로그와 결과를 남긴다
       - name: Upload logs on failure
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: logs-${{ github.run_id }}
           path: |
@@ -89,7 +96,7 @@ jobs:
           Copy-Item tools/validate_results.py $out
 
       - name: Upload package
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: IocpServer-${{ github.sha }}
           path: package/IocpServer
@@ -102,7 +109,7 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: IocpServer-${{ github.sha }}
           path: IocpServer
