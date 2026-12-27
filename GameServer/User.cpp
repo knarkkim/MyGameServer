@@ -8,8 +8,9 @@ using namespace ServerCore;
 
 namespace GameServer
 {
-    User::User(const SessionRef& session, std::uint64_t connectionId, std::uint64_t accountId)
-        : _id(GenerateId()), _session(session), _connectionId(connectionId), _accountId(accountId)
+    User::User(const SessionRef& session, std::uint64_t connectionId, std::uint64_t accountId, SendMetricsRef sendMetrics)
+        : _id(GenerateId()), _session(session), _connectionId(connectionId), _accountId(accountId),
+          _sendMetrics(std::move(sendMetrics))
     {
     }
 
@@ -19,6 +20,16 @@ namespace GameServer
         if (session == nullptr)
             return false;
 
+        if (_sendMetrics && buffer)
+        {
+            // TrySend가 buffer를 가져가므로 먼저 참조를 잡아 두고, 실제로 큐에 들어갔을 때만 센다
+            const auto& counted = *buffer;
+            const auto keepAlive = buffer;
+            if (!session->TrySend(_connectionId, std::move(buffer)))
+                return false;
+            _sendMetrics->Count(counted);
+            return true;
+        }
         return session->TrySend(_connectionId, std::move(buffer));
     }
 

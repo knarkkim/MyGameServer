@@ -74,8 +74,10 @@ namespace GameServer
     void RoomManager::OnEnterResult(std::uint64_t roomId, std::uint64_t userId, bool accepted)
     {
         if (const auto it = _rooms.find(roomId); it != _rooms.end() && it->second.pendingCount > 0) {
-            ++it->second.playerCount;
             --it->second.pendingCount;
+
+			if (accepted)
+				++it->second.playerCount;
         }
 
         // 거절됐으면 소속 기록을 지운다 (그 사이 다른 방으로 바뀌었다면 그대로 둔다).
@@ -96,6 +98,11 @@ namespace GameServer
             return;
 
         auto& info = it->second;
+        if (info.state != state)
+        {
+            CountRoomState(info.state, -1.0);
+            CountRoomState(state, +1.0);
+        }
         info.state = state;
         info.playerCount = playerCount;
 
@@ -103,8 +110,16 @@ namespace GameServer
         if (state == GameState::Finished && playerCount == 0 && info.pendingCount == 0)
         {
             SERVER_LOG_INFOF(_log, "Room removed. room={}, rooms={}", roomId, _rooms.size() - 1);
+            CountRoomState(state, -1.0);
             _rooms.erase(it);
         }
+    }
+
+    void RoomManager::CountRoomState(GameState state, double delta) const
+    {
+        const auto index = static_cast<std::size_t>(state);
+        if (index < _instruments.roomsByState.size() && _instruments.roomsByState[index])
+            _instruments.roomsByState[index]->Increment(delta);
     }
 
     bool RoomManager::IsJoinable(const RoomInfo& info) const
@@ -137,6 +152,7 @@ namespace GameServer
         auto room = std::make_shared<Room>(roomId, self, _jobs, _timer, _ruleConfig, _tickConfig, _recorder, _instruments, _log);
 
         const auto it = _rooms.emplace(roomId, RoomInfo{room}).first;
+        CountRoomState(GameState::Ready, +1.0); // 새 방은 Ready
         SERVER_LOG_INFOF(_log, "Room created. room={}, rooms={}", roomId, _rooms.size());
         return it->second;
     }

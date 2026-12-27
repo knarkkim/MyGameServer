@@ -51,7 +51,8 @@ PacketHandlerRef CreatePacketHandler(ILoggerRef logger)
         if (buffer == nullptr)
             return false;
 
-        session->Send(buffer);
+        // 보낸 패킷 수 / 바이트를 세도록 GameSession을 거쳐 보낸다 (이 핸들러는 GameSession에만 등록된다)
+        std::static_pointer_cast<GameServer::GameSession>(session)->SendPacket(buffer);
         return true;
     });
 
@@ -131,6 +132,19 @@ namespace GameServer {
                 "Ticks dropped because a Room::Update was behind by more than maxCatchUpSteps"),
             .timerSkipped = metrics.Metrics().Counter("gameserver_tick_timer_skipped_total",
                 "Tick timer fires skipped because the previous Room::Update job had not run yet"),
+            // 상태별 방 수 (gameserver_rooms{state}). 순서 = GameState
+            .roomsByState = {
+                metrics.Metrics().Gauge("gameserver_rooms", "Rooms by state", {{"state", ToString(GameState::Ready)}}),
+                metrics.Metrics().Gauge("gameserver_rooms", "Rooms by state", {{"state", ToString(GameState::Countdown)}}),
+                metrics.Metrics().Gauge("gameserver_rooms", "Rooms by state", {{"state", ToString(GameState::Playing)}}),
+                metrics.Metrics().Gauge("gameserver_rooms", "Rooms by state", {{"state", ToString(GameState::Finished)}}),
+            },
+        };
+
+        // 세션 계측: 보낸 패킷 수 / 바이트 (패킷 종류별), 연결된 세션 수
+        const SessionInstruments sessionInstruments{
+            .send = std::make_shared<const SendMetrics>(metrics.Metrics()),
+            .sessions = metrics.Metrics().Gauge("gameserver_sessions", "Connected sessions"),
         };
 
         Common::IocpRuntime runtime(logger, config.network.iocpWorkerCount);
@@ -160,8 +174,8 @@ namespace GameServer {
 
         auto service = std::make_shared<ServerService>(
             NetAddress(ToWide(config.network.bindAddress), config.network.port), runtime.Core(),
-            [logger, handler, roomManager, loginManager] {
-                return std::make_shared<GameSession>(logger, handler, roomManager, loginManager);
+            [logger, handler, roomManager, loginManager, sessionInstruments] {
+                return std::make_shared<GameSession>(logger, handler, roomManager, loginManager, sessionInstruments);
             },
             ServerServiceOptions{.AcceptCount = config.network.acceptCount}, logger);
 

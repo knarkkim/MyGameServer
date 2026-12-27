@@ -1,5 +1,6 @@
 #pragma once
 
+#include "NetworkMetrics.h"
 #include "Types.h"
 
 #include <atomic>
@@ -19,7 +20,8 @@ namespace GameServer
     class User
     {
     public:
-        User(const ServerCore::SessionRef& session, std::uint64_t connectionId, std::uint64_t accountId);
+        User(const ServerCore::SessionRef& session, std::uint64_t connectionId, std::uint64_t accountId,
+            SendMetricsRef sendMetrics = nullptr);
 
         User(const User&) = delete;
         User& operator=(const User&) = delete;
@@ -45,6 +47,7 @@ namespace GameServer
         const std::weak_ptr<ServerCore::Session> _session;
         const std::uint64_t _connectionId;
         const std::uint64_t _accountId;
+        const SendMetricsRef _sendMetrics; // 보낸 패킷 수 / 바이트 (비어 있으면 세지 않는다)
 
         std::atomic<std::weak_ptr<Room>> _room;
     };

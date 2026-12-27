@@ -61,6 +61,8 @@ namespace GameServer
         RoomInfo* FindJoinableRoom();
         RoomInfo& CreateRoom();
         bool IsJoinable(const RoomInfo& info) const;
+        // 상태별 방 수 게이지 (gameserver_rooms{state}) 증감
+        void CountRoomState(GameState state, double delta) const;
         void SendEnterFailure(const User& user, std::uint64_t roomId, std::int32_t returnCode);
 
         ServerCore::ILoggerRef _log;

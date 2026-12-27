@@ -4,23 +4,42 @@
 #include "PacketSerializer.h"
 #include "ReturnCode.h"
 
+#include <utility>
+
 using namespace ServerCore;
 
 namespace GameServer {
-    GameSession::GameSession(ILoggerRef logger, PacketHandlerRef handler, RoomManagerRef roomManager, LoginManagerRef loginManager)
+    GameSession::GameSession(ILoggerRef logger, PacketHandlerRef handler, RoomManagerRef roomManager, LoginManagerRef loginManager,
+        SessionInstruments instruments)
     : _log(std::move(logger)), _handler(std::move(handler)), _roomManager(std::move(roomManager)),
-      _loginManager(std::move(loginManager))
+      _loginManager(std::move(loginManager)), _instruments(std::move(instruments))
     {
         SetLogger(_log);
     }
+    void GameSession::SendPacket(SendBufferRef buffer)
+    {
+        if (buffer == nullptr)
+            return;
+
+        if (_instruments.send)
+            _instruments.send->Count(*buffer);
+
+        Send(std::move(buffer));
+    }
+
     void  GameSession::OnConnected()
     {
         SERVER_LOG_INFOF(_log, "connected    session={}", GetSessionId());
+        _connected = true;
+        if (_instruments.sessions)
+            _instruments.sessions->Increment(); // gameserver_sessions
     }
 
     void GameSession::OnDisconnected()
     {
         SERVER_LOG_INFOF(_log, "disconnected session={}", GetSessionId());
+        if (std::exchange(_connected, false) && _instruments.sessions)
+            _instruments.sessions->Decrement();
         // Session은 재사용되므로 이번 연결의 User를 여기서 떼어 낸다
         auto user = std::move(_user);
         _user.reset();
@@ -51,7 +70,7 @@ namespace GameServer {
             return;
         }
 
-        auto user = std::make_shared<User>(GetSessionRef(), GetConnectionId(), accountId);
+        auto user = std::make_shared<User>(GetSessionRef(), GetConnectionId(), accountId, _instruments.send);
 
         // 중복 로그인 및 서버 허용인원 체크
         std::optional<LoginManager::PreviousLogin> previous;
@@ -85,7 +104,7 @@ namespace GameServer {
         protocol::ResLogIn res;
         res.set_return_code(returnCode);
         if (auto buffer = protocol::PacketSerializer::Serialize(protocol::RES_LOG_IN, res))
-            Send(buffer);
+            SendPacket(buffer);
     }
 
     void GameSession::HandleReqEnterRoom(const protocol::ReqEnterRoom& packet)
@@ -98,7 +117,7 @@ namespace GameServer {
             res.set_return_code(ReturnCode::NOT_LOGGED_IN);
             res.set_room_id(packet.room_id());
             if (auto buffer = protocol::PacketSerializer::Serialize(protocol::RES_ENTER_ROOM, res))
-                Send(buffer);
+                SendPacket(buffer);
             return;
         }
 

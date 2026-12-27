@@ -13,6 +13,7 @@
 #include "Types.h"
 #include "User.h"
 
+#include <array>
 #include <atomic>
 #include <chrono>
 #include <cstdint>
@@ -74,6 +75,9 @@ namespace GameServer {
         // 타이머가 깨우려 했는데 이전 Update가 아직 Job 큐에서 실행되지 않아 건너뛴 횟수.
         // 늘어나면 Job 워커가 틱 주기(33ms)보다 밀려 있다는 뜻. 타이머 스레드에서 올린다 (atomic이라 안전)
         MetricsLib::CounterRef timerSkipped;
+
+        // 상태별 방 수 (index = GameState). RoomManager가 Room의 보고를 받을 때 갱신한다 (Room은 쓰지 않는다)
+        std::array<MetricsLib::GaugeRef, 4> roomsByState;
     };
 
     class Room : public Common::JobQueue

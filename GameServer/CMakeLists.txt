@@ -2,6 +2,7 @@ add_executable(GameServer
     main.cpp
     ServerConfig.cpp ServerConfig.h
     GameSession.cpp GameSession.h
+    NetworkMetrics.cpp NetworkMetrics.h
     LoginManager.cpp LoginManager.h
     User.cpp User.h
     Player.cpp Player.h
