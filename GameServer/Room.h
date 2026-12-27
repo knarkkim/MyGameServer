@@ -4,6 +4,7 @@
 #include "GameRecord.h"
 #include "GameRule.h"
 #include "GameState.h"
+#include "IProfiler.h"
 #include "JobQueue.h"
 #include "Player.h"
 #include "PlayerInput.h"
@@ -45,6 +46,14 @@ class RoomManager;
 //
 // 멤버 함수를 다른 스레드에서 직접 호출하면 안 된다.
 namespace GameServer {
+    // Room이 쓰는 계측 핸들 묶음. main에서 한 번 만들어 RoomManager를 거쳐 모든 Room에 복사해 준다.
+    // Profiling 모드가 아니면 빈 핸들이라 PROFILE_SCOPE가 시계도 읽지 않는다.
+    struct RoomInstruments
+    {
+        MetricsLib::ProfileSection update;       // Room::Update 한 번 (깨우기 한 번에 도는 스텝 전부 + 스냅샷)
+        MetricsLib::ProfileSection simulateTick; // SimulateTick 한 번 (고정 스텝 하나). update 안에 포함된다
+    };
+
     class Room : public Common::JobQueue
     {
     public:
@@ -65,7 +74,7 @@ namespace GameServer {
         // RoomManager가 만든다. 입장 결과와 상태 변화를 manager에게 보고한다
         Room(std::uint64_t roomId, std::weak_ptr<RoomManager> manager, std::weak_ptr<Common::GlobalJobQueue> global,
             Common::GlobalTimer& timer, GameRuleConfig ruleConfig, TickConfig tickConfig, GameResultRecorderRef recorder,
-            ServerCore::ILoggerRef logger);
+            RoomInstruments instruments, ServerCore::ILoggerRef logger);
 
         // 생성 후 바뀌지 않으므로 어느 스레드에서 읽어도 된다
         std::uint64_t GetId() const { return _roomId; }
@@ -152,6 +161,7 @@ namespace GameServer {
         const TickConfig _tickConfig;
         const std::uint64_t _fireIntervalTicks; // FIRE_INTERVAL을 틱으로 환산
         const std::uint64_t _maxRewindTicks;    // MAX_REWIND를 틱으로 환산
+        const RoomInstruments _instruments;
         std::optional<GameResult> _result;                    // Finished가 되면 채워진다
     
         GameState _state = GameState::Ready;

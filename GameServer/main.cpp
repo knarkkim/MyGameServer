@@ -108,6 +108,12 @@ namespace GameServer {
                 MetricsLib::ToString(metrics.GetMode()));
         }
 
+        // 계측 핸들은 시작 시 한 번 만든다 (모드가 아니면 빈 핸들)
+        RoomInstruments roomInstruments{
+            .update = metrics.Profiler().Section("room_update"),
+            .simulateTick = metrics.Profiler().Section("room_simulate_tick"),
+        };
+
         Common::IocpRuntime runtime(logger, config.network.iocpWorkerCount);
         if (!runtime.Start())
             return 1;
@@ -130,7 +136,7 @@ namespace GameServer {
 
         // 방은 RoomManager가 필요할 때 만든다 (자동 배정 시 빈자리가 없으면 새 방)
         auto roomManager = std::make_shared<RoomManager>(runtime.Jobs(), runtime.Timer(), config.game, config.tick,
-            recorder, logger);
+            recorder, roomInstruments, logger);
         auto loginManager = std::make_shared<LoginManager>(config.network.maxUsers);
 
         auto service = std::make_shared<ServerService>(

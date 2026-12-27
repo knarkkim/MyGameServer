@@ -34,7 +34,8 @@ namespace GameServer
         static constexpr std::uint64_t AUTO_MATCH_ROOM_ID = 0;
 
         RoomManager(std::weak_ptr<Common::GlobalJobQueue> global, Common::GlobalTimer& timer, GameRuleConfig ruleConfig,
-            TickConfig tickConfig, GameResultRecorderRef recorder, ServerCore::ILoggerRef logger);
+            TickConfig tickConfig, GameResultRecorderRef recorder, RoomInstruments instruments,
+            ServerCore::ILoggerRef logger);
 
         // ---- GameSession에서 DoAsync로 호출 ----
         // roomId == AUTO_MATCH_ROOM_ID면 자동 배정(빈자리 있는 방 중 가장 많이 찬 방, 없으면 새로 만듦)
@@ -67,6 +68,7 @@ namespace GameServer
         Common::GlobalTimer& _timer;
         const GameRuleConfig _ruleConfig;
         const TickConfig _tickConfig; // 새로 만드는 Room에 넘긴다
+        const RoomInstruments _instruments; // 새로 만드는 Room에 넘긴다 (계측 핸들)
         const GameResultRecorderRef _recorder; // 새로 만드는 Room에 넘긴다 (null이면 기록 안 함)
 
         std::unordered_map<std::uint64_t, RoomInfo> _rooms;          // key: roomId

@@ -39,11 +39,11 @@ namespace GameServer{
 
     Room::Room(std::uint64_t roomId, std::weak_ptr<RoomManager> manager, std::weak_ptr<Common::GlobalJobQueue> global,
         Common::GlobalTimer& timer, GameRuleConfig ruleConfig, TickConfig tickConfig, GameResultRecorderRef recorder,
-        ILoggerRef logger)
+        RoomInstruments instruments, ILoggerRef logger)
         : JobQueue(std::move(global)), _roomId(roomId), _manager(std::move(manager)), _log(std::move(logger)),
           _timer(timer), _recorder(std::move(recorder)), _rule(ruleConfig), _tickConfig(tickConfig),
           _fireIntervalTicks(tickConfig.TicksFor(FIRE_INTERVAL)), _maxRewindTicks(tickConfig.TicksFor(MAX_REWIND)),
-          _tickClock(tickConfig.tickRate, tickConfig.maxCatchUpSteps)
+          _instruments(std::move(instruments)), _tickClock(tickConfig.tickRate, tickConfig.maxCatchUpSteps)
     {
     }
 
@@ -333,6 +333,8 @@ namespace GameServer{
 
     void Room::Update()
     {
+        PROFILE_SCOPE(_instruments.update); // profile_section_seconds{section="room_update"}
+
         // 다음 깨우기부터 다시 넣을 수 있게 먼저 내린다
         _updateQueued.store(false);
 
@@ -376,6 +378,8 @@ namespace GameServer{
 
     void Room::SimulateTick(std::uint64_t tick)
     {
+        PROFILE_SCOPE(_instruments.simulateTick); // profile_section_seconds{section="room_simulate_tick"}
+
         const float dt = _tickClock.DeltaSeconds(); // 항상 같다 -> 결과가 깨어나는 시각과 무관
 
         // 1) 부활 시간이 된 플레이어 부활
