@@ -72,8 +72,10 @@ namespace GameServer
 
     void RoomManager::OnEnterResult(std::uint64_t roomId, std::uint64_t userId, bool accepted)
     {
-        if (const auto it = _rooms.find(roomId); it != _rooms.end() && it->second.pendingCount > 0)
+        if (const auto it = _rooms.find(roomId); it != _rooms.end() && it->second.pendingCount > 0) {
+            ++it->second.playerCount;
             --it->second.pendingCount;
+        }
 
         // 거절됐으면 소속 기록을 지운다 (그 사이 다른 방으로 바뀌었다면 그대로 둔다).
         // 받아들여진 경우는 요청 시점에 이미 기록했으므로 할 일이 없다.
