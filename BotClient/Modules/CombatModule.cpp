@@ -32,6 +32,8 @@ void CombatModule::RegisterPackets(BotPacketRouter& router)
 {
     router.On(protocol::NTF_WORLD_SNAPSHOT, &CombatModule::OnNtfWorldSnapshot);
     router.On(protocol::NTF_PLAYER_ATTACK, &CombatModule::OnNtfPlayerAttack);
+    // 스냅샷은 최신 하나만 의미가 있다: 봇이 밀리면 중간 것은 건너뛴다
+    router.OnLatest(protocol::NTF_WORLD_SNAPSHOT, &CombatModule::OnNtfWorldSnapshot);
     router.On(protocol::NTF_PLAYER_RESPAWN, &CombatModule::OnNtfPlayerRespawn);
 }
 
