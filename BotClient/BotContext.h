@@ -8,6 +8,7 @@
 #include "GameConnection.h"
 #include "GlobalTimer.h"
 #include "JobQueue.h"
+#include "LatestPacketSlots.h"
 #include "Types.h"
 
 #include <atomic>
@@ -15,6 +16,7 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <typeindex>
 #include <unordered_map>
 #include <vector>
@@ -56,6 +58,11 @@ public:
     // connectionId 연결로 받은 패킷을 TModule이 처리하도록 Job으로 넣는다. 지난 연결의 패킷이면 버린다.
     template <typename TModule, typename Func>
     void PostToModule(std::uint64_t connectionId, Func&& func);
+
+    // 최신 하나만 의미 있는 패킷용 (LatestPacketSlots). key 종류의 칸에 payload를 덮어쓰고,
+    // 처리 Job이 대기 중이 아니면 하나 넣는다. Job은 실행 시점의 최신 payload로 func(bot, module, payload)를 부른다.
+    template <typename TModule, typename Func>
+    void PostLatestToModule(int key, std::uint64_t connectionId, const char* payload, int size, Func&& func);
 
     bool IsDisconnected() const { return _disconnected.load(); }
     BotState GetPublishedState() const { return _publishedState.load(); }
@@ -106,6 +113,8 @@ private:
     Clock::time_point _startedAt{};
     bool _reported = false; // 결과를 보고했는지 (Complete / Fail은 한 번만)
 
+    LatestPacketSlots _latestPackets; // IOCP 워커가 쓰고 Job이 가져간다 (내부에 lock)
+
     std::atomic<bool> _disconnected{false};
     std::atomic<BotState> _publishedState{BotState::Connecting};
 };
@@ -123,10 +132,30 @@ void BotContext::PostToModule(std::uint64_t connectionId, Func&& func)
     });
 }
 
+template <typename TModule, typename Func>
+void BotContext::PostLatestToModule(int key, std::uint64_t connectionId, const char* payload, int size, Func&& func)
+{
+    if (!_latestPackets.Store(key, connectionId, payload, size))
+        return; // 처리 Job이 이미 대기 중이다. 그 Job이 방금 덮어쓴 패킷을 가져간다
+
+    DoAsync([self = SharedThis(), key, func = std::forward<Func>(func)]() mutable {
+        std::uint64_t latestConnectionId = 0;
+        std::string latest;
+        if (!self->_latestPackets.Take(key, latestConnectionId, latest))
+            return;
+        // 지난 연결의 패킷이거나, 이미 끝난 봇이면 처리하지 않는다
+        if (!self->_connection.IsCurrent(latestConnectionId) || self->_reported)
+            return;
+        func(*self, self->Get<TModule>(), std::string_view(latest));
+    });
+}
+
 template <typename TModule>
 TModule& BotContext::Get()
 {
-    // 모듈은 생성자에서 전부 만들어지므로 없으면 BotModules.cpp 등록 누락이다
+    // 모듈은 생성자에서 전부 만들어지므로 없으면 BotModules.cpp 등록 누락이다.
+    // 표(_moduleByType)는 생성 뒤 바뀌지 않으므로 찾기 자체는 어느 스레드에서 해도 된다
+    // (패킷 필터처럼 Job 밖에서 부를 때는 모듈의 atomic 값만 읽는다)
     return *static_cast<TModule*>(_moduleByType.at(std::type_index(typeid(TModule))));
 }
 } // namespace Bot

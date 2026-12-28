@@ -4,6 +4,7 @@ add_executable(BotClient
     BotConfig.cpp BotConfig.h
     BotResult.cpp BotResult.h
     BotContext.cpp BotContext.h
+    LatestPacketSlots.h
     BotFlow.cpp BotFlow.h
     BotModule.h
     BotModules.cpp BotModules.h
