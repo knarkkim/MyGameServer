@@ -30,10 +30,10 @@ constexpr float RadToDeg(float radians) { return radians * 180.0f / std::numbers
 
 void CombatModule::RegisterPackets(BotPacketRouter& router)
 {
-    router.On(protocol::NTF_WORLD_SNAPSHOT, &CombatModule::OnNtfWorldSnapshot);
-    router.On(protocol::NTF_PLAYER_ATTACK, &CombatModule::OnNtfPlayerAttack);
     // 스냅샷은 최신 하나만 의미가 있다: 봇이 밀리면 중간 것은 건너뛴다
     router.OnLatest(protocol::NTF_WORLD_SNAPSHOT, &CombatModule::OnNtfWorldSnapshot);
+    // 공격 알림은 나와 관련된 것만 Job으로 (빗나감, 남끼리의 명중은 봇이 쓰지 않는다)
+    router.On(protocol::NTF_PLAYER_ATTACK, &CombatModule::OnNtfPlayerAttack, &CombatModule::IsAttackAboutMe);
     router.On(protocol::NTF_PLAYER_RESPAWN, &CombatModule::OnNtfPlayerRespawn);
 }
 
@@ -147,6 +147,15 @@ void CombatModule::OnNtfWorldSnapshot(const protocol::NtfWorldSnapshot& packet)
         if (team != _combat.teams.end() && team->second != _combat.myTeam)
             _combat.enemies.push_back(unit);
     }
+}
+
+bool CombatModule::IsAttackAboutMe(BotContext& bot, const protocol::NtfPlayerAttack& packet)
+{
+    if (packet.hit_player_id() == 0)
+        return false; // 빗나감: OnNtfPlayerAttack도 무시한다
+
+    const std::uint64_t me = bot.Get<RoomModule>().PublishedPlayerId();
+    return me == 0 || packet.attacker_id() == me || packet.hit_player_id() == me;
 }
 
 void CombatModule::OnNtfPlayerAttack(const protocol::NtfPlayerAttack& packet)

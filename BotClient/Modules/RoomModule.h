@@ -3,6 +3,7 @@
 #include "BotModule.h"
 #include "game_protocol.pb.h"
 
+#include <atomic>
 #include <cstdint>
 
 namespace Bot
@@ -24,6 +25,8 @@ public:
     void OnNtfCountdown(const protocol::NtfCountdown& packet);
 
     std::uint64_t GetPlayerId() const { return _room.playerId; }
+    // 어느 스레드에서 읽어도 된다 (IOCP 워커의 패킷 필터용). 방에 들어가기 전이나 끊긴 뒤에는 0
+    std::uint64_t PublishedPlayerId() const { return _publishedPlayerId.load(std::memory_order_relaxed); }
     protocol::Team GetTeam() const { return _room.team; }
 
 private:
@@ -37,5 +40,6 @@ private:
     };
 
     RoomState _room;
+    std::atomic<std::uint64_t> _publishedPlayerId{0}; // _room.playerId를 Job 밖에 공개한 값
 };
 } // namespace Bot

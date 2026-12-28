@@ -35,6 +35,10 @@ public:
     void OnNtfPlayerAttack(const protocol::NtfPlayerAttack& packet);
     void OnNtfPlayerRespawn(const protocol::NtfPlayerRespawn& packet);
 
+    // IOCP 워커에서 불리는 필터: 봇이 세는 공격 알림(내가 맞혔거나 내가 맞음)만 Job으로 넘긴다.
+    // 방 12명 기준 약 1/6만 남는다. 내 id를 아직 모르면 걸러내지 않는다
+    static bool IsAttackAboutMe(BotContext& bot, const protocol::NtfPlayerAttack& packet);
+
 private:
     using Clock = Common::JobQueue::Clock;
 

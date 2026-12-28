@@ -27,6 +27,7 @@ void RoomModule::RegisterPackets(BotPacketRouter& router)
 void RoomModule::OnDisconnected()
 {
     _room = {};
+    _publishedPlayerId.store(0, std::memory_order_relaxed);
 }
 
 void RoomModule::Enter()
@@ -58,6 +59,7 @@ void RoomModule::OnResEnterRoom(const protocol::ResEnterRoom& packet)
 
     _room.roomId = packet.room_id();
     _room.playerId = packet.player_id();
+    _publishedPlayerId.store(_room.playerId, std::memory_order_relaxed);
     _room.team = packet.team();
     _room.playerCount = packet.players_size();
     SERVER_LOG_INFOF(Bot().Log(), "[Bot {}] entered room. room={}, player={}, team={}, room_state={}, players={}",
