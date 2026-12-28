@@ -41,5 +41,6 @@ namespace GameServer
     {
         SendMetricsRef send;           // 비어 있으면 세지 않는다
         MetricsLib::GaugeRef sessions; // 연결된 세션 수 (OnConnected +1, OnDisconnected -1)
+        MetricsLib::CounterRef sendCompletions; // 완료된 WSASend 호출 수
     };
 }

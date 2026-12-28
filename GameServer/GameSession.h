@@ -34,6 +34,7 @@ namespace GameServer {
     protected:
         void OnConnected() override;
         void OnDisconnected() override;
+		void OnSend(int numOfBytes) override;
         void OnRecv(const char* data, int len) override;
     
     private:

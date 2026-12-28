@@ -145,6 +145,7 @@ namespace GameServer {
         const SessionInstruments sessionInstruments{
             .send = std::make_shared<const SendMetrics>(metrics.Metrics()),
             .sessions = metrics.Metrics().Gauge("gameserver_sessions", "Connected sessions"),
+			.sendCompletions = metrics.Metrics().Counter("gameserver_send_completions_total", "CompletedWSASend calls"),
         };
 
         Common::IocpRuntime runtime(logger, config.network.iocpWorkerCount, config.network.jobWorkerCount);

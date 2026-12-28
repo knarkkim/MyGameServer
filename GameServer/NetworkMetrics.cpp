@@ -42,6 +42,8 @@ namespace GameServer
         if (size < sizeof(CoreLib::PacketHeader))
             return;
 
+		MetricsLib::CounterRef sendCompletions;
+
         CoreLib::PacketHeader header{};
         std::memcpy(&header, buffer.Data(), sizeof(header));
 

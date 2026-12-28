@@ -35,6 +35,12 @@ namespace GameServer {
             _instruments.sessions->Increment(); // gameserver_sessions
     }
 
+	void GameSession::OnSend(int)
+	{
+		if (_instruments.sendCompletions)
+			_instruments.sendCompletions->Increment(); // gameserver_send_completions_total
+	}
+
     void GameSession::OnDisconnected()
     {
         SERVER_LOG_INFOF(_log, "disconnected session={}", GetSessionId());
