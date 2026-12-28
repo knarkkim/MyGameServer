@@ -36,7 +36,7 @@ int main(int argc, char* argv[])
 
     ILoggerRef logger = std::make_shared<Logging::SpdlogLogger>("BotClient");
 
-    Common::IocpRuntime runtime(logger, config->workerCount);
+    Common::IocpRuntime runtime(logger, config->workerCount, config->jobWorkerCount);
     if (!runtime.Start())
         return EXIT_START_FAILED;
 
@@ -46,8 +46,8 @@ int main(int argc, char* argv[])
         manager.Start();
 
         const auto runTimeout = config->EffectiveRunTimeout();
-        SERVER_LOG_INFOF(logger, "running {} bots against {}:{} (run timeout {}s)", config->botCount, config->host,
-            config->port, runTimeout.count());
+        SERVER_LOG_INFOF(logger, "running {} bots against {}:{} (workers={}, jobWorkers={}, run timeout {}s)",
+            config->botCount, config->host, config->port, config->workerCount, config->jobWorkerCount, runTimeout.count());
 
         if (!manager.WaitForCompletion(runTimeout))
             SERVER_LOG_WARNF(logger, "run timeout. some bots did not finish");

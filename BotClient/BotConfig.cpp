@@ -58,6 +58,8 @@ const std::vector<Option>& Options()
         {"host", "game server IPv4 address", [](BotConfig& c, std::string_view v) { c.host = v; return !v.empty(); }},
         NumberOption<std::uint16_t>("port", "game server port", [](BotConfig& c) -> std::uint16_t& { return c.port; }, 1, 65535),
         NumberOption<int>("workers", "IOCP worker threads", [](BotConfig& c) -> int& { return c.workerCount; }, 1, 64),
+        NumberOption<int>("job-workers", "job worker threads (packet handling, bot logic)",
+            [](BotConfig& c) -> int& { return c.jobWorkerCount; }, 1, 16),
         NumberOption<std::uint64_t>("account-base", "account id base (account = base + bot id)",
             [](BotConfig& c) -> std::uint64_t& { return c.accountIdBase; }, 0, std::numeric_limits<std::uint64_t>::max() / 2),
         NumberOption<int>("spawn-rate", "bots started per second (0 = all at once)",

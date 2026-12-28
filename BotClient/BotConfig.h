@@ -29,6 +29,7 @@ struct BotConfig
     std::string host = "127.0.0.1";
     std::uint16_t port = 7777;
     int workerCount = 2;
+    int jobWorkerCount = 1;              // Job 워커 스레드 수 (받은 패킷 처리, 봇 판단)
     std::uint64_t accountIdBase = 10000; // 봇 계정 = base + 봇 번호
     int spawnRate = 0;                   // 초당 접속을 시작하는 봇 수. 0이면 한꺼번에
 
