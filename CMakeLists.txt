@@ -9,6 +9,11 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 # 한글 주석이 깨지거나(C4819), 줄 끝의 한글이 줄바꿈을 먹어 다음 줄이 주석이 되는 문제가 생긴다.
 if(MSVC)
     add_compile_options(/utf-8)
+
+    # Release에도 PDB를 만든다 (프로파일러 함수 이름, 크래시 덤프 분석용). 최적화 옵션은 그대로
+    set(CMAKE_MSVC_DEBUG_INFORMATION_FORMAT "$<$<CONFIG:Debug,Release,RelWithDebInfo>:ProgramDatabase>")
+    # /DEBUG를 켜면 링커가 /OPT:REF, /OPT:ICF를 끄므로 다시 켠다 (exe가 PDB 없는 Release와 같게)
+    add_link_options("$<$<CONFIG:Release>:/DEBUG:FULL>" "$<$<CONFIG:Release>:/OPT:REF>" "$<$<CONFIG:Release>:/OPT:ICF>")
 endif()
 
 option(IOCPSERVER_BUILD_TESTS "Build test projects" ON)

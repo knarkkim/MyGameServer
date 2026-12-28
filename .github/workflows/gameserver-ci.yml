@@ -102,6 +102,18 @@ jobs:
           path: package/IocpServer
           retention-days: 14
 
+      # 디버그 심볼: 배포물과 같은 빌드의 PDB. 배포본의 크래시 덤프 / 프로파일 결과를 분석할 때 쓴다
+      # (exe와 PDB는 같은 빌드끼리만 맞으므로 커밋 SHA로 짝을 맞춘다)
+      - name: Upload symbols
+        uses: actions/upload-artifact@v7
+        with:
+          name: IocpServer-symbols-${{ github.sha }}
+          path: |
+            build/GameServer/Release/GameServer.pdb
+            build/BotClient/Release/BotClient.pdb
+          if-no-files-found: error
+          retention-days: 14
+
   release:
     if: startsWith(github.ref, 'refs/tags/v')
     needs: build-test
@@ -114,12 +126,21 @@ jobs:
           name: IocpServer-${{ github.sha }}
           path: IocpServer
 
+      - uses: actions/download-artifact@v8
+        with:
+          name: IocpServer-symbols-${{ github.sha }}
+          path: IocpServer-symbols
+
       - name: Zip
-        run: zip -r "IocpServer-${{ github.ref_name }}.zip" IocpServer
+        run: |
+          zip -r "IocpServer-${{ github.ref_name }}.zip" IocpServer
+          zip -r "IocpServer-${{ github.ref_name }}-symbols.zip" IocpServer-symbols
 
       - uses: softprops/action-gh-release@v2
         with:
-          files: IocpServer-${{ github.ref_name }}.zip
+          files: |
+            IocpServer-${{ github.ref_name }}.zip
+            IocpServer-${{ github.ref_name }}-symbols.zip
           generate_release_notes: true
 
       # TODO (P7): AWS 배포 단계 (S3 업로드 / EC2·ECS 갱신)는 대상이 정해지면 추가
