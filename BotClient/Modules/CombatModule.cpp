@@ -262,7 +262,7 @@ void CombatModule::SendMove(float forward, float right, float yaw)
     move.set_move_right(right);
     move.set_yaw(yaw);
 
-    if (Bot().Connection().Send(protocol::REQ_PLAYER_MOVE, move))
+    if (Bot().Connection().SendImmediately(protocol::REQ_PLAYER_MOVE, move))
         ++_combat.movesSent;
 }
 
@@ -274,7 +274,7 @@ void CombatModule::SendAttack(float yaw)
     attack.set_view_tick(_combat.snapshotTick); // 봇은 보간 없이 마지막 스냅샷을 "보고" 쏜다
     attack.set_yaw(yaw);
 
-    if (Bot().Connection().Send(protocol::REQ_PLAYER_ATTACK, attack))
+    if (Bot().Connection().SendImmediately(protocol::REQ_PLAYER_ATTACK, attack))
         ++_combat.attacksSent;
 }
 } // namespace Bot

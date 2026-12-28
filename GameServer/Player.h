@@ -30,6 +30,8 @@ namespace GameServer
         std::uint64_t GetId() const { return _user->GetId(); }
         const UserRef& GetUser() const { return _user; }
         bool Send(ServerCore::SendBufferRef buffer) const { return _user->Send(std::move(buffer)); }
+        bool SendImmediately(ServerCore::SendBufferRef buffer) const { return _user->SendImmediately(std::move(buffer)); }
+
 
         Team GetTeam() const { return _team; }
 

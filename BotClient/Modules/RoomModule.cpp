@@ -35,7 +35,7 @@ void RoomModule::Enter()
     protocol::ReqEnterRoom req;
     req.set_room_id(AUTO_ASSIGN_ROOM_ID);
 
-    if (!Bot().Connection().Send(protocol::REQ_ENTER_ROOM, req))
+    if (!Bot().Connection().SendImmediately(protocol::REQ_ENTER_ROOM, req))
     {
         Bot().Fail("ReqEnterRoom send failed");
         return;

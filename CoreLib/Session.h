@@ -90,7 +90,10 @@ namespace ServerCore
 
 		bool Connect();
 		bool TrySend(UINT64 expectedConnectionId, SendBufferRef sendBuffer);
+		bool TrySendImmediately(UINT64 expectedConnectionId, SendBufferRef sendBuffer);
+		// SendQueue에 push만 하고 WSASend는 호출하지 않음
 		void Send(SendBufferRef sendBuffer);
+		void SendImmediately(SendBufferRef sendBuffer);
 		bool TryDisconnect(UINT64 expectedConnectionId, const char* cause);
 		void Disconnect(const char* cause);
 
@@ -113,7 +116,7 @@ namespace ServerCore
 
 		void StartSend();
 		void ProcessSend(DWORD numOfBytes, bool success, DWORD errorCode);
-		bool InternalSend(SendBufferRef sendBuffer, UINT64 expectedConnectionId);
+		bool InternalSend(SendBufferRef sendBuffer, UINT64 expectedConnectionId, bool immediately);
 		void FinishSendProcessing();
 		bool FinishSendProcessingLocked();
 

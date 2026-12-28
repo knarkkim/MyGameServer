@@ -26,7 +26,7 @@ void LoginModule::LogIn()
     protocol::ReqLogIn req;
     req.set_account_id(_accountId);
 
-    if (!Bot().Connection().Send(protocol::REQ_LOG_IN, req))
+    if (!Bot().Connection().SendImmediately(protocol::REQ_LOG_IN, req))
     {
         Bot().Fail("ReqLogIn send failed");
         return;

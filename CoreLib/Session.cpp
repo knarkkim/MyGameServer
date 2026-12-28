@@ -487,10 +487,21 @@ namespace ServerCore
 
 		return InternalSend(
 			std::move(sendBuffer),
-			expectedConnectionId);
+			expectedConnectionId, false);
 	}
 
-	bool Session::InternalSend(SendBufferRef sendBuffer, UINT64 expectedConnectionId)
+	// connectionId를 통해 지연된 작업에서 이전 연결에 대한 접근을 방지한다.
+	bool Session::TrySendImmediately(UINT64 expectedConnectionId, SendBufferRef sendBuffer)
+	{
+		if (expectedConnectionId == 0)
+			return false;
+
+		return InternalSend(
+			std::move(sendBuffer),
+			expectedConnectionId, true);
+	}
+
+	bool Session::InternalSend(SendBufferRef sendBuffer, UINT64 expectedConnectionId, bool immediately)
 	{
 		if (!sendBuffer ||
 			!sendBuffer->IsClosed() ||
@@ -520,6 +531,9 @@ namespace ServerCore
 
 			_sendQueue.push(std::move(sendBuffer));
 
+			if (!immediately)
+				return true;
+
 			// Idle -> Processing
 			// 실제 WSASend 등록을 시작할 스레드를 결정한다.
 			if (_sendState == IoState::Idle)
@@ -538,7 +552,12 @@ namespace ServerCore
 
 	void Session::Send(SendBufferRef sendBuffer)
 	{
-		InternalSend(std::move(sendBuffer), 0);
+		InternalSend(std::move(sendBuffer), 0, false);
+	}
+
+	void Session::SendImmediately(SendBufferRef sendBuffer)
+	{
+		InternalSend(std::move(sendBuffer), 0, true);
 	}
 
 	// Partial Send도 대응 가능. 보낼 데이터 없으면 SendEvent를 정리하고 IoState를 Idle로 전환.

@@ -110,6 +110,7 @@ namespace GameServer {
         // userId = User::GetId() = Player::GetId()
         void Leave(std::uint64_t userId);
         void Broadcast(ServerCore::SendBufferRef buffer);
+        void BroadcastImmediately(ServerCore::SendBufferRef buffer);
         // ---- 인게임 입력 (GameSession 핸들러가 DoAsync로 넣는다. Playing 중일 때만 반영) ----
         // 이동: 바로 위치를 바꾸지 않고 Player에 저장 -> 다음 SimulateTick부터 매 틱 적용
         void OnMoveInput(std::uint64_t userId, MoveInput input);

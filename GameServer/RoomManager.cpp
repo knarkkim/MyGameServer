@@ -164,6 +164,6 @@ namespace GameServer
         res.set_room_id(roomId);
         res.set_player_id(user.GetId());
         if (auto buffer = protocol::PacketSerializer::Serialize(protocol::RES_ENTER_ROOM, res))
-            user.Send(buffer);
+            user.SendImmediately(buffer);
     }
 }

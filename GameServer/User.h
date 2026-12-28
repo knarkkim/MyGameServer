@@ -33,6 +33,7 @@ namespace GameServer
 
         // 이 사용자의 연결로 전송. 연결이 끊겼거나 다른 연결로 재사용됐으면 false
         bool Send(ServerCore::SendBufferRef buffer) const;
+        bool SendImmediately(ServerCore::SendBufferRef buffer) const;
 
         // 현재 들어가 있는 방 (인게임 패킷 라우팅용 캐시).
         // Room이 입장/퇴장 시 Room Job에서 쓰고, 패킷 핸들러가 IOCP 스레드에서 읽는다 -> atomic.

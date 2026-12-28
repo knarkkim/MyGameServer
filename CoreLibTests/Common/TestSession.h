@@ -48,7 +48,7 @@ namespace CoreTests
             if (!buffer->CopyData(data, static_cast<uint>(len)) || !buffer->Close(static_cast<uint>(len)))
                 std::terminate();
 
-            Send(buffer);
+            SendImmediately(buffer);
 
             if (auto o = observations_.lock()) {
                 std::lock_guard lock(o->mutex);

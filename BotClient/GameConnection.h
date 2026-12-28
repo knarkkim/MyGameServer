@@ -23,7 +23,7 @@ public:
     bool IsCurrent(std::uint64_t connectionId) const { return connectionId != 0 && connectionId == _connectionId; }
 
     // 직렬화해서 보낸다. 연결이 없거나 보내기 실패면 false
-    bool Send(protocol::PacketId id, const google::protobuf::MessageLite& message);
+    bool SendImmediately(protocol::PacketId id, const google::protobuf::MessageLite& message);
 
     void Disconnect(const char* cause);
 

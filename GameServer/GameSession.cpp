@@ -24,7 +24,7 @@ namespace GameServer {
         if (_instruments.send)
             _instruments.send->Count(*buffer);
 
-        Send(std::move(buffer));
+        SendImmediately(std::move(buffer));
     }
 
     void  GameSession::OnConnected()

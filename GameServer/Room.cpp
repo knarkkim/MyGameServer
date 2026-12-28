@@ -126,7 +126,7 @@ namespace GameServer{
 
         protocol::NtfPlayerLeaveRoom ntf;
         ntf.set_player_id(playerId);
-        Broadcast(protocol::PacketSerializer::Serialize(protocol::NTF_PLAYER_LEAVE, ntf));
+        BroadcastImmediately(protocol::PacketSerializer::Serialize(protocol::NTF_PLAYER_LEAVE, ntf));
 
         if (_state == GameState::Countdown && !_rule.CanStart())
         {
@@ -151,6 +151,16 @@ namespace GameServer{
             player->Send(buffer);
     }
 
+    void Room::BroadcastImmediately(SendBufferRef buffer)
+    {
+        if (buffer == nullptr)
+            return;
+
+        // 같은 SendBuffer를 모두에게 보낸다 (직렬화는 한 번만)
+        for (auto& [playerId, player] : _players)
+            player->SendImmediately(buffer);
+    }
+
     void Room::BroadcastExcept(SendBufferRef buffer, std::uint64_t excludePlayerId)
     {
         if (buffer == nullptr)
@@ -159,7 +169,7 @@ namespace GameServer{
         for (auto& [playerId, player] : _players)
         {
             if (playerId != excludePlayerId)
-                player->Send(buffer);
+                player->SendImmediately(buffer);
         }
     }
 
@@ -592,7 +602,7 @@ namespace GameServer{
         for (const auto& [playerId, player] : _players)
             FillPlayerState(*player, *ntf.add_players());
 
-        Broadcast(protocol::PacketSerializer::Serialize(protocol::NTF_WORLD_SNAPSHOT, ntf));
+        BroadcastImmediately(protocol::PacketSerializer::Serialize(protocol::NTF_WORLD_SNAPSHOT, ntf));
     }
 
     void Room::FillPlayerState(const Player& player, protocol::PlayerState& out) const
@@ -674,7 +684,7 @@ namespace GameServer{
         }
 
         if (auto buffer = protocol::PacketSerializer::Serialize(protocol::RES_ENTER_ROOM, res))
-            user.Send(buffer);
+            user.SendImmediately(buffer);
     }
 
     void Room::BroadcastCountdown(bool started)
@@ -684,7 +694,7 @@ namespace GameServer{
         ntf.set_server_time_ms(NowUnixMs());
         ntf.set_duration_ms(started ? ToMs32(_rule.Config().countdownTime) : 0);
 
-        Broadcast(protocol::PacketSerializer::Serialize(protocol::NTF_COUNTDOWN, ntf));
+        BroadcastImmediately(protocol::PacketSerializer::Serialize(protocol::NTF_COUNTDOWN, ntf));
     }
 
     void Room::BroadcastGameStart()
@@ -697,7 +707,7 @@ namespace GameServer{
         for (const auto& [playerId, player] : _players)
             FillPlayerSummary(*player, *ntf.add_players());
 
-        Broadcast(protocol::PacketSerializer::Serialize(protocol::NTF_GAME_START, ntf));
+        BroadcastImmediately(protocol::PacketSerializer::Serialize(protocol::NTF_GAME_START, ntf));
     }
 
     void Room::RecordResult()
@@ -754,6 +764,6 @@ namespace GameServer{
             result->set_left_early(true);
         }
 
-        Broadcast(protocol::PacketSerializer::Serialize(protocol::NTF_GAME_END, ntf));
+        BroadcastImmediately(protocol::PacketSerializer::Serialize(protocol::NTF_GAME_END, ntf));
     }
 }

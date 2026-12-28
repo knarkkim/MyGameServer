@@ -189,7 +189,7 @@ namespace ServerCore
 		_sessionAllocator = move(sessionAllocator);
 	}
 
-	void Service::Broadcast(SendBufferRef sendBuffer)
+	void Service::BroadcastImmediately(SendBufferRef sendBuffer)
 	{
 		if (!sendBuffer || !sendBuffer->IsClosed() || sendBuffer->WriteSize() == 0)
 			return;
@@ -210,7 +210,7 @@ namespace ServerCore
 
 		for (const auto& [session, connectionId] : sessions)
 		{
-			session->TrySend(connectionId, sendBuffer);
+			session->TrySendImmediately(connectionId, sendBuffer);
 		}
 	}
 

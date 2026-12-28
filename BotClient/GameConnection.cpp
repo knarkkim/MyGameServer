@@ -17,7 +17,7 @@ void GameConnection::Detach()
     _connectionId = 0;
 }
 
-bool GameConnection::Send(protocol::PacketId id, const google::protobuf::MessageLite& message)
+bool GameConnection::SendImmediately(protocol::PacketId id, const google::protobuf::MessageLite& message)
 {
     const auto session = _session.lock();
     if (session == nullptr)
@@ -27,7 +27,7 @@ bool GameConnection::Send(protocol::PacketId id, const google::protobuf::Message
     if (buffer == nullptr)
         return false;
 
-    return session->TrySend(_connectionId, std::move(buffer));
+    return session->TrySendImmediately(_connectionId, std::move(buffer));
 }
 
 void GameConnection::Disconnect(const char* cause)

@@ -38,7 +38,7 @@ void PingModule::SendPing()
     _pendingRequestId = ping.request_id();
     _sentAt = Clock::now();
 
-    if (!Bot().Connection().Send(protocol::PING, ping))
+    if (!Bot().Connection().SendImmediately(protocol::PING, ping))
     {
         SERVER_LOG_WARNF(Bot().Log(), "[Bot {}] Ping send failed", Bot().GetId());
         _pendingRequestId = 0;

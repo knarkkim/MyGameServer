@@ -25,7 +25,7 @@ namespace CoreTests
                 auto bytes=Packet("stale"); auto buffer=std::make_shared<SendBuffer>(static_cast<uint>(bytes.size()));
                 ASSERT_TRUE(buffer->CopyData(bytes.data(),static_cast<uint>(bytes.size())));
                 ASSERT_TRUE(buffer->Close(static_cast<uint>(bytes.size())));
-                EXPECT_FALSE(current.session->TrySend(old.id,buffer));
+                EXPECT_FALSE(current.session->TrySendImmediately(old.id,buffer));
                 EXPECT_FALSE(current.session->TryDisconnect(old.id,"stale"));
                 EXPECT_EQ(current.session->GetConnectState(),ConnectState::Connected);
             }

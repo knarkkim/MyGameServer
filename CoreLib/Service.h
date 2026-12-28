@@ -47,7 +47,7 @@ namespace ServerCore
 		
 		void SetSessionFactory(SessionAllocator pfnAllocSession);
 
-		void Broadcast(SendBufferRef sendBuffer);
+		void BroadcastImmediately(SendBufferRef sendBuffer);
 
 		size_t GetCurrentSessionCount();
 		int GetReservedAcceptCount() { return _reservedAcceptCount; }
